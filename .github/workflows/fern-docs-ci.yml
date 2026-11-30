@@ -24,6 +24,11 @@ on:
         required: false
         default: '5.186.0'
         type: string
+      fern_cli_integrity:
+        description: "npm sha512 integrity of fern-api at fern_cli_version; only for a version the fern-docs action does not list"
+        required: false
+        default: ''
+        type: string
       docs_directory:
         description: "Caller-relative directory containing Markdown and MDX pages"
         required: false
@@ -97,6 +102,7 @@ jobs:
           working-directory: source
           fern-working-directory: ${{ inputs.fern_working_directory }}
           fern-cli-version: ${{ inputs.fern_cli_version }}
+          fern-cli-integrity: ${{ inputs.fern_cli_integrity }}
           fern-docs-path: ${{ inputs.fern_docs_path }}
           fern-organization: ${{ inputs.fern_organization }}
           docs-directory: ${{ inputs.docs_directory }}

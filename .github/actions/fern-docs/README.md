@@ -18,6 +18,24 @@ action default to Fern `5.186.0`. Callers can override it with `fern_cli_version
 (or `fern-cli-version` when using the composite directly). The selected version
 must be exact; `latest` is rejected. With the default layout, it must match
 `fern/fern.config.json`.
+
+The action installs the Fern CLI only when the npm tarball has the expected
+sha512. `fern-cli-integrity.txt` lists the reviewed releases (`5.186.0` and
+`5.65.2` today). For any other release, pass its npm integrity as
+`fern_cli_integrity` (`fern-cli-integrity` on the composite); without it the
+action stops before it downloads anything:
+
+```yaml
+with:
+  fern_cli_version: '5.230.4'
+  fern_cli_integrity: sha512-...  # npm view fern-api@5.230.4 dist.integrity
+```
+
+The checked tarball is the only package installed: no install script runs and
+the optional dependencies of the CLI are left out. The CLI goes into a
+directory of the job, first on `PATH` for the later steps, and
+`FERN_NO_VERSION_REDIRECTION=true` is set so that it does not replace itself
+with another release from npm at run time.
 `docs_directory`, `docs_paths`, and Lychee arguments remain
 relative to the caller root even when `fern_working_directory` is set.
 

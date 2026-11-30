@@ -21,7 +21,24 @@ jobs:
         with:
           persist-credentials: false
       - uses: dcarbone/install-yq-action@4075b4dca348d74bd83f2bf82d30f25d7c54539b # v1.3.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24.22.1"
+          package-manager-cache: false
       - name: Test staging, frozen versions, registration, and publication guards
         run: python3 -m unittest discover -s .github/actions/fern-docs/tests -v
+      - name: Install every reviewed Fern CLI release from npm
+        run: |
+          # Proves the reviewed sha512 values against the real tarballs and
+          # that npm installs nothing but the checked package.
+          while read -r version _; do
+            if [[ "$version" =~ ^[0-9] ]]; then
+              FERN_CLI_VERSION="$version" bash .github/actions/fern-docs/scripts/install-fern-cli.sh
+            fi
+          done < .github/actions/fern-docs/fern-cli-integrity.txt
+      - name: Run the installed Fern CLI without version redirection
+        run: |
+          expected="$(awk '/^[0-9]/ { version = $1 } END { print version }' .github/actions/fern-docs/fern-cli-integrity.txt)"
+          test "$(fern --version | tr -d '[:space:]')" = "$expected"
       - name: Test Markdown checks
         run: python3 -m unittest discover -s .github/scripts -p 'test_*.py'
