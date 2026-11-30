@@ -12,6 +12,9 @@ inputs:
   fern-cli-version:
     description: Exact Fern version; must match fern/fern.config.json when fern-docs-path is empty
     default: '5.186.0'
+  fern-cli-integrity:
+    description: npm sha512 integrity of fern-api at fern-cli-version; required only for a version that fern-cli-integrity.txt does not list
+    default: ''
   fern-docs-path:
     description: Caller-relative site YAML to copy to fern/docs.yml; empty uses the existing fern directory
     default: ''
@@ -57,8 +60,10 @@ runs:
     - name: Install the pinned Fern CLI
       shell: bash
       env:
+        ACTION_PATH: ${{ github.action_path }}
         FERN_CLI_VERSION: ${{ inputs.fern-cli-version }}
-      run: npm install --global "fern-api@${FERN_CLI_VERSION}"
+        FERN_CLI_INTEGRITY: ${{ inputs.fern-cli-integrity }}
+      run: bash "$ACTION_PATH/scripts/install-fern-cli.sh"
     - name: Check Fern configuration
       shell: bash
       working-directory: ${{ inputs.working-directory }}/${{ inputs.fern-working-directory }}

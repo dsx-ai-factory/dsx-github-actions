@@ -1,0 +1,12 @@
+# Copyright 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+#
+# Reviewed Fern CLI releases: "<version> <npm dist.integrity>" for fern-api.
+# scripts/install-fern-cli.sh installs a version only when the tarball that npm
+# returns has this sha512. To add a release, record
+#   npm view fern-api@<version> dist.integrity
+# and check it against a tarball downloaded with `npm pack fern-api@<version>`.
+# A caller can use a release that is not listed here by passing
+# fern-cli-integrity.
+5.65.2 sha512-VAA/yGQBsXt83ElFh0TVyeuA69zIDr2vTm6SXWUCHxTmRwvIJwbZfrZjZawnAwZmnivKpf9ENtIc1NOo8zENtA==
+5.186.0 sha512-E3u2XW2KnBAUeNOh/l72CATY/irHOHSp6pfKUE9pgJ+1C0K9hZQIHn6kX+M32R98b9RRLY4HT8jvdJtLOjgw2w==

@@ -20,6 +20,10 @@ on:
         description: Exact Fern CLI version; must match fern/fern.config.json when fern_docs_path is empty
         type: string
         default: '5.186.0'
+      fern_cli_integrity:
+        description: npm sha512 integrity of fern-api at fern_cli_version; only for a version the fern-docs action does not list
+        type: string
+        default: ''
       tag:
         description: Version tag, including prereleases for explicit manual dispatch; empty uses the event or latest release
         type: string
@@ -242,6 +246,7 @@ jobs:
         with:
           working-directory: source
           fern-cli-version: ${{ inputs.fern_cli_version }}
+          fern-cli-integrity: ${{ inputs.fern_cli_integrity }}
           fern-docs-path: ${{ inputs.fern_docs_path && steps.config.outputs.docs_path || '' }}
           fern-organization: ${{ inputs.fern_organization }}
           docs-directory: ${{ inputs.docs_directory }}

@@ -14,6 +14,10 @@ config="$(mktemp -d "${RUNNER_TEMP}/docker-anonymous.XXXXXX")"
 # Record cleanup ownership before any preparation that can fail.
 echo "config=$config" >> "$GITHUB_OUTPUT"
 if [[ -f "$original/config.json" ]]; then
+  # Registry credentials and credential helpers are dropped. The proxies block
+  # is kept as the runner configured it, including any credentials in a proxy
+  # URL: a build behind that proxy cannot reach the network without it, and a
+  # normal build receives the same block.
   jq '{auths: {}} +
     (if has("currentContext") then {currentContext} else {} end) +
     (if has("proxies") then {proxies} else {} end)' \
