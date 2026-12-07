@@ -33,9 +33,9 @@ inputs:
     required: false
     default: ''
   version:
-    description: 'TruffleHog image tag to run (ghcr.io/trufflesecurity/trufflehog:<version>), optionally with @sha256:<digest>. Defaults to the release of the pinned action, by digest.'
+    description: 'TruffleHog image tag to run (ghcr.io/trufflesecurity/trufflehog:<version>), optionally with @sha256:<digest>. Use 3.98.0 or later (GHSA-fg8w-m62h-jvvw). Defaults to the release of the pinned action, by digest.'
     required: false
-    default: '3.91.1@sha256:c07c60a491c263d11f4230c1381a4118991af3dbd0624f620f9ef751d68d0fff'
+    default: '3.100.1@sha256:9c7a8325d43a4af2960d3f21d61a08981d8a1bf0542e007efa2e47097e386452'
   post-pr-comment:
     description: 'Post results as PR comment (requires pull-requests: write permission)'
     required: false
@@ -55,7 +55,7 @@ runs:
     - name: Run TruffleHog Scan
       id: trufflehog
       continue-on-error: true
-      uses: trufflesecurity/trufflehog@aade3bff5594fe8808578dd4db3dfeae9bf2abdc # v3.91.1, use sha to align security guidelines
+      uses: trufflesecurity/trufflehog@4ef51f69ca6347aaa76a5e64a87eac9c0c909f71 # v3.100.1, use sha to align security guidelines
       with:
         path: ${{ inputs.path }}
         base: ${{ inputs.base }}
