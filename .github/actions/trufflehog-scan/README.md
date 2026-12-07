@@ -116,10 +116,20 @@ jobs:
 | `base`             | Start scanning from this commit/branch                                              | No       | `''`                  |
 | `head`             | Scan commits until this commit/branch                                               | No       | `''`                  |
 | `extra-args`       | Extra arguments to pass to TruffleHog CLI                                           | No       | `''`                  |
-| `version`          | TruffleHog version to use                                                           | No       | `latest`              |
+| `version`          | TruffleHog image tag to run, see [Scanner image](#scanner-image)                    | No       | `3.91.1` by digest    |
 | `post-pr-comment`  | Post results as PR comment                                                          | No       | `false`               |
 | `fail-on-findings` | Fail the workflow if secrets are found (quality gate). Set to `false` to only warn. | No       | `true`                |
 | `github-token`     | GitHub token for PR comments                                                        | No       | `${{ github.token }}` |
+
+### Scanner image
+
+The wrapped TruffleHog action runs `ghcr.io/trufflesecurity/trufflehog:<version>`. The default `version` is the image of the same release as the pinned action, pinned by digest, so the scanner does not change between runs:
+
+```yaml
+version: "3.91.1@sha256:c07c60a491c263d11f4230c1381a4118991af3dbd0624f620f9ef751d68d0fff"
+```
+
+A plain tag such as `3.63.0` or `latest` still works, but a tag can be moved. Add the image digest to keep the scanner pinned.
 
 ### Common Extra Arguments
 
@@ -216,7 +226,7 @@ with:
 
 When `post-pr-comment` is enabled, the action:
 
-1. **Wraps Official Action**: Uses the battle-tested `trufflesecurity/trufflehog@main` action
+1. **Wraps Official Action**: Uses the battle-tested `trufflesecurity/trufflehog` action, pinned by commit SHA
 2. **Parses Exit Code**: Detects secrets based on TruffleHog's exit code
    - `0` = No secrets found (clean)
    - `183` = Secrets detected

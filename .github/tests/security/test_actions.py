@@ -5,6 +5,7 @@ import base64
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tempfile
@@ -14,6 +15,7 @@ ROOT = Path(__file__).resolve().parents[3]
 TAG = ROOT / ".github/actions/git-tag/scripts/tag.sh"
 ASKPASS = TAG.with_name("git-askpass.sh")
 AUTH = ROOT / ".github/actions/docker-build/scripts/prepare-registry-auth.sh"
+TRUFFLEHOG = ROOT / ".github/actions/trufflehog-scan/action.yml"
 
 
 class ActionSecurityTests(unittest.TestCase):
@@ -220,6 +222,22 @@ print('{}')
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertIn(f"docker://{payload}", self.calls()[-1])
                 self.assertFalse((self.root / "injected").exists())
+
+    def yq(self, *args):
+        return subprocess.run(["yq", *args], capture_output=True, text=True, check=True, timeout=15).stdout
+
+    def test_trufflehog_image_is_pinned_to_the_action_release(self):
+        # The pinned action runs ghcr.io/trufflesecurity/trufflehog:<version>, so a
+        # mutable default changes the scanner even though the action SHA is fixed.
+        action = json.loads(self.yq("-o=json", ".", str(TRUFFLEHOG)))
+        scan = next(step for step in action["runs"]["steps"] if step.get("id") == "trufflehog")
+        self.assertRegex(scan["uses"], r"^trufflesecurity/trufflehog@[0-9a-f]{40}$")
+        self.assertEqual(scan["with"].get("version"), "${{ inputs.version }}")
+        comment = self.yq('.runs.steps[] | select(.id == "trufflehog") | .uses | line_comment', str(TRUFFLEHOG))
+        release = re.search(r"\bv(\d+\.\d+\.\d+)\b", comment)
+        self.assertIsNotNone(release, comment)
+        self.assertRegex(action["inputs"]["version"]["default"],
+                         rf"^{re.escape(release[1])}@sha256:[0-9a-f]{{64}}$")
 
 
 if __name__ == "__main__":

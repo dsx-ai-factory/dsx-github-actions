@@ -33,9 +33,9 @@ inputs:
     required: false
     default: ''
   version:
-    description: 'TruffleHog version to use'
+    description: 'TruffleHog image tag to run (ghcr.io/trufflesecurity/trufflehog:<version>), optionally with @sha256:<digest>. Defaults to the release of the pinned action, by digest.'
     required: false
-    default: 'latest'
+    default: '3.91.1@sha256:c07c60a491c263d11f4230c1381a4118991af3dbd0624f620f9ef751d68d0fff'
   post-pr-comment:
     description: 'Post results as PR comment (requires pull-requests: write permission)'
     required: false
