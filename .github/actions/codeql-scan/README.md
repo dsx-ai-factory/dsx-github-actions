@@ -306,7 +306,7 @@ Analysis results are automatically uploaded to GitHub's Security tab under **Sec
 
 ### Multiple Languages
 
-Run separate jobs for each language:
+Run separate jobs for each language. If `languages` is a comma-separated list instead, CodeQL writes one SARIF file per language, and the quality gate and the PR comment count the findings of all of them.
 
 ```yaml
 jobs:
