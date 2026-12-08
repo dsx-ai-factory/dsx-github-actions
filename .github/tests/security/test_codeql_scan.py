@@ -138,6 +138,20 @@ class CodeqlScanSarifTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(result.stdout, "")
 
+    @unittest.skipIf(os.geteuid() == 0, "root can list any directory")
+    def test_merge_fails_when_the_results_cannot_be_listed(self):
+        self.write("javascript.sarif", sarif("error"))
+        locked = self.results / "locked"
+        locked.mkdir()
+        locked.chmod(0)
+        self.addCleanup(locked.chmod, 0o700)
+        result = self.merge()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(result.stdout, "")
+        gate = self.gate()
+        self.assertNotEqual(gate.returncode, 0)
+        self.assertNotIn("Quality Gate: PASSED", gate.stdout)
+
     def test_gate_and_comment_read_the_merged_sarif(self):
         for name in ("Quality Gate", "Post CodeQL Results to PR"):
             with self.subTest(step=name):

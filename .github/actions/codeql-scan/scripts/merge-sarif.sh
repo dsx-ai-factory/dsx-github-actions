@@ -16,14 +16,21 @@ if [ ! -d "$results_dir" ]; then
   exit 1
 fi
 
+# A listing that fails must stop the caller: an incomplete list would let the
+# gate pass on the files that could be read.
+if ! listing=$(find "$results_dir" -name '*.sarif' -type f | LC_ALL=C sort); then
+  echo "::error::Unable to list the CodeQL SARIF files in $results_dir" >&2
+  exit 1
+fi
+
+if [ -z "$listing" ]; then
+  exit 0
+fi
+
 files=()
 while IFS= read -r file; do
   files+=("$file")
-done < <(find "$results_dir" -name '*.sarif' -type f | LC_ALL=C sort)
-
-if [ "${#files[@]}" -eq 0 ]; then
-  exit 0
-fi
+done <<< "$listing"
 
 if ! jq -s '{version: (.[0].version // "2.1.0"), runs: [.[] | .runs[]]}' "${files[@]}" > "$merged.tmp"; then
   rm -f "$merged.tmp"
