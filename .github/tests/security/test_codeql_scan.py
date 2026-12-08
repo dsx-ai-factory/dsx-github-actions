@@ -57,6 +57,43 @@ class CodeqlScanSarifTests(unittest.TestCase):
             env={**os.environ, "GITHUB_ACTION_PATH": str(ACTION_DIR), "RUNNER_TEMP": str(self.runner_temp)},
         )
 
+    def comment(self):
+        # Runs the real comment step with a stub gh that finds no previous
+        # comment and stores the body of the new one.
+        script = self.step("Post CodeQL Results to PR")["run"]
+        for expression, value in {
+            "${{ github.event_name }}": "pull_request",
+            "${{ github.event.pull_request.number }}": "7",
+            "${{ github.event.pull_request.head.sha }}": "0123456789abcdef",
+            "${{ github.sha }}": "0123456789abcdef",
+            "${{ github.ref }}": "refs/pull/7/merge",
+            "${{ github.ref_name }}": "7/merge",
+            "${{ github.repository }}": "owner/repo",
+            "${{ github.workspace }}": str(self.workspace),
+            "${{ inputs.upload-sarif }}": "false",
+        }.items():
+            script = script.replace(expression, value)
+        self.assertNotIn("${{", script)
+        bin_dir = Path(self.temp.name) / "bin"
+        bin_dir.mkdir(exist_ok=True)
+        body = Path(self.temp.name) / "comment-body"
+        body.unlink(missing_ok=True)
+        gh = bin_dir / "gh"
+        gh.write_text('#!/usr/bin/env bash\nif [ "$1 $2" = "pr comment" ]; then cat > "$COMMENT_BODY"; fi\n')
+        gh.chmod(0o755)
+        result = subprocess.run(
+            ["bash", "--noprofile", "--norc", "-e", "-o", "pipefail", "-c", script],
+            cwd=self.workspace, capture_output=True, text=True, timeout=30,
+            env={
+                **os.environ,
+                "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+                "COMMENT_BODY": str(body),
+                "GITHUB_ACTION_PATH": str(ACTION_DIR),
+                "RUNNER_TEMP": str(self.runner_temp),
+            },
+        )
+        return result, body.read_text() if body.exists() else None
+
     def merge(self):
         return subprocess.run(
             ["bash", str(MERGE), str(self.results), str(self.runner_temp / "merged.sarif")],
@@ -151,6 +188,40 @@ class CodeqlScanSarifTests(unittest.TestCase):
         gate = self.gate()
         self.assertNotEqual(gate.returncode, 0)
         self.assertNotIn("Quality Gate: PASSED", gate.stdout)
+
+    def test_merge_rejects_a_sarif_without_runs(self):
+        # An empty file adds no document to the merge, so it has to be caught
+        # before the merge or it would count as zero findings.
+        for content in ("", "{}", '{"version": "2.1.0", "runs": null}'):
+            with self.subTest(content=content):
+                (self.results / "python.sarif").write_text(content)
+                result = self.merge()
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(result.stdout, "")
+                gate = self.gate()
+                self.assertNotEqual(gate.returncode, 0)
+                self.assertNotIn("Quality Gate: PASSED", gate.stdout)
+
+    def test_comment_adds_up_findings_of_every_language(self):
+        for clean, dirty in (("javascript.sarif", "python.sarif"), ("python.sarif", "javascript.sarif")):
+            with self.subTest(dirty=dirty):
+                self.write(clean, sarif("warning"))
+                self.write(dirty, sarif("error", "note"))
+                result, body = self.comment()
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIn("Found **3** issue(s)", body)
+                self.assertIn("Errors: 1", body)
+                self.assertIn("Warnings: 1", body)
+                self.assertIn("Notes: 1", body)
+                self.assertIn("rule/error-0", body)
+                self.assertIn("rule/warning-0", body)
+
+    def test_comment_reports_clean_when_every_language_is_clean(self):
+        self.write("javascript.sarif", sarif())
+        self.write("python.sarif", sarif())
+        result, body = self.comment()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("No security issues found!", body)
 
     def test_gate_and_comment_read_the_merged_sarif(self):
         for name in ("Quality Gate", "Post CodeQL Results to PR"):

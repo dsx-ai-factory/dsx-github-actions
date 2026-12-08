@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES.
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
 # CodeQL writes one SARIF file per analyzed language. Merge the runs of every
@@ -31,6 +31,15 @@ files=()
 while IFS= read -r file; do
   files+=("$file")
 done <<< "$listing"
+
+# A file that is empty or has no runs array is a result that was not written
+# in full. Merging it would count as zero findings and let the gate pass.
+for file in "${files[@]}"; do
+  if ! jq -e '.runs | type == "array"' "$file" > /dev/null 2>&1; then
+    echo "::error::Not a readable SARIF file: $file" >&2
+    exit 1
+  fi
+done
 
 if ! jq -s '{version: (.[0].version // "2.1.0"), runs: [.[] | .runs[]]}' "${files[@]}" > "$merged.tmp"; then
   rm -f "$merged.tmp"
