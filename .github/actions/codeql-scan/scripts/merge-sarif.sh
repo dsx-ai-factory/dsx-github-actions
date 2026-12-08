@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES.
+# SPDX-License-Identifier: Apache-2.0
+
+# CodeQL writes one SARIF file per analyzed language. Merge the runs of every
+# SARIF file in the results directory into one document and print its path, so
+# the quality gate and the PR comment count the findings of all languages.
+# Prints nothing when the directory has no SARIF file, and fails when the
+# directory does not exist (the analysis did not get to write its results).
+set -euo pipefail
+results_dir="${1:?Results directory required}"
+merged="${2:?Merged SARIF path required}"
+
+if [ ! -d "$results_dir" ]; then
+  echo "::error::CodeQL results directory not found: $results_dir" >&2
+  exit 1
+fi
+
+files=()
+while IFS= read -r file; do
+  files+=("$file")
+done < <(find "$results_dir" -name '*.sarif' -type f | LC_ALL=C sort)
+
+if [ "${#files[@]}" -eq 0 ]; then
+  exit 0
+fi
+
+if ! jq -s '{version: (.[0].version // "2.1.0"), runs: [.[] | .runs[]]}' "${files[@]}" > "$merged.tmp"; then
+  rm -f "$merged.tmp"
+  echo "::error::Unable to read the CodeQL SARIF files in $results_dir" >&2
+  exit 1
+fi
+mv "$merged.tmp" "$merged"
+
+echo "Merged ${#files[@]} SARIF file(s) from $results_dir" >&2
+echo "$merged"
