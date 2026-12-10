@@ -339,6 +339,27 @@ test('all release tags are validated before the first registry write', t => {
   assert.equal(f.commands().length, 0);
 });
 
+test('promotion can tag a second repository from the attested digest', t => {
+  const f = fixture(t);
+  const second = 'registry.example.com/team/app';
+  const result = f.run(path.join(scripts, 'promote-attested-image.sh'), {
+    PROMOTE_IMAGE: second, IMAGE_TAGS: `${image}:v1\n${second}:v1`,
+  });
+  assert.equal(result.status, 0, result.stderr);
+  const create = f.commands().find(c => c.includes('create'));
+  assert.equal(create.at(-1), `${image}@${f.metadata.digest}`);
+  assert.deepEqual(create.filter((a, i) => create[i - 1] === '--tag'), [`${image}:v1`, `${second}:v1`]);
+});
+
+test('a tag outside both repositories is rejected before any registry write', t => {
+  const f = fixture(t);
+  const result = f.run(path.join(scripts, 'promote-attested-image.sh'), {
+    PROMOTE_IMAGE: 'registry.example.com/team/app', IMAGE_TAGS: 'registry.example.com/other/app:v1',
+  });
+  assert.notEqual(result.status, 0);
+  assert.equal(f.commands().length, 0);
+});
+
 test('promotion fails if a release tag resolves to another digest', t => {
   const f = fixture(t);
   assert.notEqual(f.run(path.join(scripts, 'promote-attested-image.sh'), { PROMOTED_DIGEST: fakeDigest }).status, 0);

@@ -218,7 +218,23 @@ gh attestation verify oci://ghcr.io/myorg/myapp@sha256:<platform-digest> \
 ```
 
 Use the actual release source ref, commit, and reviewed workflow commit rather than
-copying the example's `main` policy for a tag-based release.
+copying the example's `main` policy for a tag-based release. With
+`attestation_store: github`, omit `--bundle-from-oci`: the attestations are in
+GitHub's store, not the registry.
+
+`attest-image.yml` also takes:
+
+| Input | Purpose |
+| --- | --- |
+| `environment` | GitHub environment every job runs in. A secret mapped explicitly, such as `REGISTRY_PASSWORD: ${{ secrets.NGC_TOKEN }}`, resolves in that environment, so it can hold the credentials. |
+| `registry_username` | A registry username that is not a secret, such as NGC's `$oauthtoken`. |
+| `attestation_store` | `github` keeps attestations in GitHub's store, for registries without the OCI referrers API. |
+| `promote_image` | A second repository, on any registry, that `tags` may also name. On a different registry other than `ghcr.io`, it needs `PROMOTE_REGISTRY_USERNAME` and `PROMOTE_REGISTRY_PASSWORD`. On the same registry, the source credentials must be able to write it: Docker holds one credential per registry. |
+
+On `ghcr.io`, `REGISTRY_USERNAME` and `REGISTRY_PASSWORD` default to the
+workflow's own credentials. Attestations do not travel with a copy to
+`promote_image`; verify the copy against GitHub's store, without
+`--bundle-from-oci`.
 
 ## Inputs
 
