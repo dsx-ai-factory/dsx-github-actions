@@ -32,6 +32,7 @@ A collection of reusable GitHub Actions for standardizing CI/CD workflows across
 | [promote-rc-tag](.github/workflows/promote-rc-tag.yml) | Approve and tag an RC in GitHub | Artifact promotion runs in GitLab |
 | [docker-build](.github/workflows/docker-build.yml) | Reusable workflow wrapper for Docker build/push | Share Docker build logic across repos |
 | [attest-image](.github/workflows/attest-image.yml) | Sign and verify platform SBOMs and build provenance | Promote verified image digests to release tags |
+| [verify-promote-image](.github/workflows/verify-promote-image.yml) | Verify attestations an earlier run made, without signing rights | Promote a digest built on `main` from a release tag |
 | [release-candidate-publish](.github/workflows/release-candidate-publish.yml) | Source RCs plus immutable NGC images and Helm charts | Manifest-driven RC publishing through one caller job |
 | [release-candidate](.github/workflows/release-candidate.yml) | Protected-branch source RC tags and GitHub prereleases | Source-only RC publishing without registry credentials |
 

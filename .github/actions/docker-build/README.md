@@ -220,6 +220,50 @@ gh attestation verify oci://ghcr.io/myorg/myapp@sha256:<platform-digest> \
 Use the actual release source ref, commit, and reviewed workflow commit rather than
 copying the example's `main` policy for a tag-based release.
 
+### Promote a digest that an earlier run attested
+
+A release often runs later than the build it ships: the image is built and
+attested on `main`, and a tag promotes that digest. `attest-image.yml` cannot do
+this, because it signs same-run evidence. Use `verify-promote-image.yml` on the
+tag run. It signs nothing, so the caller grants no `id-token` or
+`attestations: write`.
+
+```yaml
+jobs:
+  release:
+    uses: dsx-ai-factory/dsx-github-actions/.github/workflows/verify-promote-image.yml@<commit-sha>
+    permissions:
+      contents: read
+      packages: write
+      attestations: read
+    with:
+      image: ghcr.io/myorg/myapp          # where the build pushed and attested
+      digest: sha256:<digest of the build on main>
+      platforms: linux/amd64,linux/arm64
+      source_ref: refs/heads/main          # the ref the build ran on, not the tag
+      tags: ghcr.io/myorg/myapp:${{ github.ref_name }}
+      registry: ghcr.io
+```
+
+It verifies provenance for the root and every platform, and an SBOM for every
+platform, against `source_ref` and `source_digest` (the tagged commit by
+default), then points the tags at the digest. Any missing or mismatched
+attestation fails the run before a tag is written. Without `source_ref` the
+check expects the tag's own ref, which a build on `main` never has.
+
+Both workflows also take:
+
+| Input | Purpose |
+| --- | --- |
+| `environment` | Run the jobs in a GitHub environment, so its secrets and deployment rules apply. Environment secrets reach the called workflow only when the caller uses `secrets: inherit`, so name them `REGISTRY_USERNAME` and `REGISTRY_PASSWORD`. |
+| `promote_image` | Promote to another repository, which the `tags` must then belong to. |
+| `promote_registry` | The registry of `promote_image`, when it is not `registry`. A registry other than `ghcr.io` needs `PROMOTE_REGISTRY_USERNAME` and `PROMOTE_REGISTRY_PASSWORD`. |
+
+`REGISTRY_USERNAME` and `REGISTRY_PASSWORD` are optional on `ghcr.io`, where they
+default to the actor and the workflow token. Attestations do not travel with a
+copy to another repository or registry. The copy has the same digest, so verify
+it against GitHub's attestation store, without `--bundle-from-oci`.
+
 ## Inputs
 
 | Input | Description | Required | Default |
