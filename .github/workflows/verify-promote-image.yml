@@ -50,6 +50,24 @@ on:
         description: "Registry host used for login (e.g. ghcr.io)"
         required: true
         type: string
+      registry_username:
+        description: "Registry username when it is not a secret, such as NGC's literal $oauthtoken. Overrides REGISTRY_USERNAME."
+        required: false
+        default: ""
+        type: string
+      registry_password_secret:
+        description: "Name of the secret holding the registry password, for callers whose secret is not named REGISTRY_PASSWORD, typically an environment secret. Read by name, so the caller needs secrets: inherit. Empty uses REGISTRY_PASSWORD."
+        required: false
+        default: ""
+        type: string
+      attestation_store:
+        description: >-
+          Where attestations are kept and verified from. registry pushes them to the registry next to the image
+          and verifies with --bundle-from-oci, which needs the registry to serve the OCI referrers API.
+          github keeps them in GitHub's attestation store only and verifies there, for registries that do not.
+        required: false
+        default: registry
+        type: string
       environment:
         description: "GitHub environment the jobs run in, so environment-scoped secrets and deployment protection apply. Environment secrets reach this workflow only through secrets: inherit. Empty uses none."
         required: false
@@ -98,11 +116,13 @@ jobs:
           PROMOTE_IMAGE: ${{ inputs.promote_image }}
           PROMOTE_REGISTRY: ${{ inputs.promote_registry }}
           REGISTRY: ${{ inputs.registry }}
-          HAVE_REGISTRY_CREDS: ${{ secrets.REGISTRY_USERNAME != '' && secrets.REGISTRY_PASSWORD != '' }}
+          HAVE_REGISTRY_CREDS: ${{ (inputs.registry_username != '' || secrets.REGISTRY_USERNAME != '') && (secrets[inputs.registry_password_secret] != '' || secrets.REGISTRY_PASSWORD != '') }}
+          STORE: ${{ inputs.attestation_store }}
           HAVE_PROMOTE_CREDS: ${{ secrets.PROMOTE_REGISTRY_USERNAME != '' && secrets.PROMOTE_REGISTRY_PASSWORD != '' }}
         run: |
           set -euo pipefail
           fail() { printf '::error::%s\n' "$*"; exit 1; }
+          [[ "$STORE" == registry || "$STORE" == github ]] || fail "attestation_store must be registry or github, got '$STORE'"
           [[ "$REGISTRY" == ghcr.io || "$HAVE_REGISTRY_CREDS" == true ]] \
             || fail 'a registry other than ghcr.io needs REGISTRY_USERNAME and REGISTRY_PASSWORD'
           [[ -z "$SOURCE_REF" || "$SOURCE_REF" =~ ^refs/(heads|tags)/[A-Za-z0-9._/-]+$ ]] || fail 'source_ref must be a full ref such as refs/heads/main'
@@ -144,8 +164,8 @@ jobs:
         uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
         with:
           registry: ${{ inputs.registry }}
-          username: ${{ secrets.REGISTRY_USERNAME || github.actor }}
-          password: ${{ secrets.REGISTRY_PASSWORD || (inputs.registry == 'ghcr.io' && github.token || '') }}
+          username: ${{ inputs.registry_username || secrets.REGISTRY_USERNAME || github.actor }}
+          password: ${{ secrets[inputs.registry_password_secret] || secrets.REGISTRY_PASSWORD || (inputs.registry == 'ghcr.io' && github.token || '') }}
 
       - name: Verify signed evidence for the root and every platform
         env:
@@ -157,6 +177,7 @@ jobs:
           SOURCE_DIGEST: ${{ inputs.source_digest || github.sha }}
           SIGNER_DIGEST: ${{ inputs.signer_digest }}
           SIGNER_REPO: ${{ job.workflow_repository }}
+          STORE: ${{ inputs.attestation_store }}
         run: |
           set -euo pipefail
           fail() { printf '::error::%s\n' "$*"; exit 1; }
@@ -187,7 +208,8 @@ jobs:
           fi
 
           policy=(--repo "$GITHUB_REPOSITORY" --source-ref "$SOURCE_REF" --source-digest "$SOURCE_DIGEST"
-            --signer-workflow "$SIGNER_REPO/.github/workflows/attest-image.yml" --bundle-from-oci)
+            --signer-workflow "$SIGNER_REPO/.github/workflows/attest-image.yml")
+          [[ "$STORE" != registry ]] || policy+=(--bundle-from-oci)
           [[ -z "$SIGNER_DIGEST" ]] || policy+=(--signer-digest "$SIGNER_DIGEST")
 
           verify() {  # digest predicate-type
@@ -227,8 +249,8 @@ jobs:
         uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
         with:
           registry: ${{ inputs.registry }}
-          username: ${{ secrets.REGISTRY_USERNAME || github.actor }}
-          password: ${{ secrets.REGISTRY_PASSWORD || (inputs.registry == 'ghcr.io' && github.token || '') }}
+          username: ${{ inputs.registry_username || secrets.REGISTRY_USERNAME || github.actor }}
+          password: ${{ secrets[inputs.registry_password_secret] || secrets.REGISTRY_PASSWORD || (inputs.registry == 'ghcr.io' && github.token || '') }}
 
       # Only when the destination is on another registry: its credentials are
       # separate, and a copy needs both logins present.
