@@ -22,6 +22,21 @@ on:
         description: "Same-run artifact ID output by docker-build with prepare-attestation enabled"
         required: true
         type: string
+      environment:
+        description: "GitHub environment the jobs run in, so environment-scoped secrets and deployment protection apply. Empty uses none."
+        required: false
+        default: ""
+        type: string
+      promote_image:
+        description: "Destination image repository for the promoted tags, when it differs from image. Tags must belong to it. Empty promotes within image."
+        required: false
+        default: ""
+        type: string
+      promote_registry:
+        description: "Registry host for promote_image. Empty uses registry."
+        required: false
+        default: ""
+        type: string
       tags:
         description: "Normalized release refs from docker-build; empty signs/verifies without promoting tags"
         required: false
@@ -38,14 +53,56 @@ on:
         type: string
     secrets:
       REGISTRY_USERNAME:
-        required: true
+        description: "Registry username. Defaults to the actor for ghcr.io."
+        required: false
       REGISTRY_PASSWORD:
-        required: true
+        description: "Registry password. Defaults to the workflow token for ghcr.io."
+        required: false
+      PROMOTE_REGISTRY_USERNAME:
+        required: false
+      PROMOTE_REGISTRY_PASSWORD:
+        required: false
 
 jobs:
+  validate:
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 5
+    # The environment, so its secrets are visible to the credential checks below.
+    environment: ${{ inputs.environment }}
+    permissions: {}
+    steps:
+      - name: Validate inputs
+        env:
+          ARTIFACT_ID: ${{ inputs.sbom_artifact_id }}
+          PROMOTE_IMAGE: ${{ inputs.promote_image }}
+          PROMOTE_REGISTRY: ${{ inputs.promote_registry }}
+          REGISTRY: ${{ inputs.registry }}
+          HAVE_REGISTRY_CREDS: ${{ secrets.REGISTRY_USERNAME != '' && secrets.REGISTRY_PASSWORD != '' }}
+          HAVE_PROMOTE_CREDS: ${{ secrets.PROMOTE_REGISTRY_USERNAME != '' && secrets.PROMOTE_REGISTRY_PASSWORD != '' }}
+        run: |
+          set -euo pipefail
+          fail() { printf '::error::%s\n' "$*"; exit 1; }
+          [[ "$REGISTRY" == ghcr.io || "$HAVE_REGISTRY_CREDS" == true ]] \
+            || fail 'a registry other than ghcr.io needs REGISTRY_USERNAME and REGISTRY_PASSWORD'
+          # An empty ID would download every artifact; require exactly one.
+          [[ "$ARTIFACT_ID" =~ ^[1-9][0-9]*$ ]] || fail 'sbom_artifact_id must be a single artifact ID'
+          if [[ -n "$PROMOTE_IMAGE$PROMOTE_REGISTRY" ]]; then
+            [[ -n "$PROMOTE_IMAGE" ]] || fail 'promote_registry requires promote_image'
+            [[ "$PROMOTE_IMAGE" =~ ^[a-z0-9.-]+(:[0-9]+)?/[a-z0-9._/-]+$ ]] || fail 'promote_image must be a fully qualified, tag-free image repository'
+            host="${PROMOTE_REGISTRY:-$REGISTRY}"
+            [[ "${PROMOTE_IMAGE%%/*}" == "$host" ]] || fail 'promote_image must be on promote_registry'
+            # ghcr.io falls back to the workflow token, which is what a caller using
+            # secrets: inherit has; any other registry needs explicit credentials.
+            if [[ "$host" != "$REGISTRY" && "$host" != ghcr.io ]]; then
+              [[ "$HAVE_PROMOTE_CREDS" == true ]] || fail 'a different promote_registry needs PROMOTE_REGISTRY_USERNAME and PROMOTE_REGISTRY_PASSWORD'
+            fi
+          fi
+
   prepare:
+    needs: validate
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 10
+    environment: ${{ inputs.environment }}
     permissions:
       contents: read
       packages: read
@@ -84,8 +141,8 @@ jobs:
         uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
         with:
           registry: ${{ inputs.registry }}
-          username: ${{ secrets.REGISTRY_USERNAME }}
-          password: ${{ secrets.REGISTRY_PASSWORD }}
+          username: ${{ secrets.REGISTRY_USERNAME || github.actor }}
+          password: ${{ secrets.REGISTRY_PASSWORD || (inputs.registry == 'ghcr.io' && github.token || '') }}
 
       - name: Validate every platform before signing
         id: subjects
@@ -100,6 +157,7 @@ jobs:
     needs: prepare
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 15
+    environment: ${{ inputs.environment }}
     permissions:
       contents: read
       packages: write
@@ -120,8 +178,8 @@ jobs:
         uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
         with:
           registry: ${{ inputs.registry }}
-          username: ${{ secrets.REGISTRY_USERNAME }}
-          password: ${{ secrets.REGISTRY_PASSWORD }}
+          username: ${{ secrets.REGISTRY_USERNAME || github.actor }}
+          password: ${{ secrets.REGISTRY_PASSWORD || (inputs.registry == 'ghcr.io' && github.token || '') }}
 
       - name: Attest build provenance
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
@@ -168,6 +226,7 @@ jobs:
     if: inputs.tags != '' && needs.attest.result == 'success'
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 10
+    environment: ${{ inputs.environment }}
     permissions:
       contents: read
       packages: write
@@ -187,12 +246,25 @@ jobs:
         uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
         with:
           registry: ${{ inputs.registry }}
-          username: ${{ secrets.REGISTRY_USERNAME }}
-          password: ${{ secrets.REGISTRY_PASSWORD }}
+          username: ${{ secrets.REGISTRY_USERNAME || github.actor }}
+          password: ${{ secrets.REGISTRY_PASSWORD || (inputs.registry == 'ghcr.io' && github.token || '') }}
 
+      # Only when the destination is on another registry: its credentials are
+      # separate, and a copy needs both logins present.
+      - name: Login to the destination registry
+        if: inputs.promote_registry != '' && inputs.promote_registry != inputs.registry
+        uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+        with:
+          registry: ${{ inputs.promote_registry }}
+          username: ${{ secrets.PROMOTE_REGISTRY_USERNAME || github.actor }}
+          password: ${{ secrets.PROMOTE_REGISTRY_PASSWORD || (inputs.promote_registry == 'ghcr.io' && github.token || '') }}
+
+      # Attestations do not travel with the copy: the destination holds the
+      # same digest, so verify it against GitHub's attestation store.
       - name: Promote the verified digest without rebuilding
         env:
-          IMAGE: ${{ inputs.image }}
+          IMAGE: ${{ inputs.promote_image || inputs.image }}
+          SOURCE_IMAGE: ${{ inputs.image }}
           EXPECTED_DIGEST: ${{ inputs.digest }}
           IMAGE_TAGS: ${{ inputs.tags }}
         run: bash dsx-github-actions/.github/scripts/promote-attested-image.sh

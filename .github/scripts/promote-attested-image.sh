@@ -5,7 +5,12 @@
 # Run only after every subject's signed evidence has been verified.
 set -euo pipefail
 : "${IMAGE:?}" "${EXPECTED_DIGEST:?}" "${IMAGE_TAGS:?}"
+# IMAGE is the destination repository the tags belong to. SOURCE_IMAGE is where
+# the verified digest lives; it differs when promoting across repositories or
+# registries.
+SOURCE_IMAGE="${SOURCE_IMAGE:-$IMAGE}"
 [[ "$IMAGE" =~ ^[a-z0-9.-]+(:[0-9]+)?/[a-z0-9._/-]+$ ]]
+[[ "$SOURCE_IMAGE" =~ ^[a-z0-9.-]+(:[0-9]+)?/[a-z0-9._/-]+$ ]]
 [[ "$EXPECTED_DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]
 tags=()
 while IFS= read -r tag; do
@@ -19,7 +24,7 @@ while IFS= read -r tag; do
 done <<< "$IMAGE_TAGS"
 (( ${#tags[@]} > 0 ))
 # Do not wrap a plain single-platform manifest in a new index.
-docker buildx imagetools create --prefer-index=false "${tags[@]}" "$IMAGE@$EXPECTED_DIGEST"
+docker buildx imagetools create --prefer-index=false "${tags[@]}" "$SOURCE_IMAGE@$EXPECTED_DIGEST"
 while IFS= read -r tag; do
   [[ -n "$tag" ]] || continue
   digest="$(docker buildx imagetools inspect "$tag" --format '{{json .Manifest}}' | jq -er '.digest')"

@@ -1,0 +1,251 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+# Verify attestations that an earlier run made, then promote the same digest.
+#
+# attest-image.yml signs and promotes within one run. A release usually runs
+# later than the build it ships: the image is built and attested on main, and a
+# tag promotes that digest. This workflow is the tag side. It signs nothing, so
+# its callers grant no id-token or attestations: write, which a workflow that
+# contains attest-image's attest job would force them to.
+
+name: Verify attested image and promote
+
+on:
+  workflow_call:
+    inputs:
+      image:
+        description: "Fully qualified image repository, without a tag or digest"
+        required: true
+        type: string
+      digest:
+        description: "Exact root digest of the image the earlier run attested"
+        required: true
+        type: string
+      platforms:
+        description: "Platform list the image was built for"
+        required: true
+        type: string
+      source_ref:
+        description: "Git ref the attestations must name, such as refs/heads/main. Defaults to the caller's ref, which is wrong when a tag promotes a build from main."
+        required: false
+        default: ""
+        type: string
+      source_digest:
+        description: "Commit SHA the attestations must name. Defaults to the caller's commit."
+        required: false
+        default: ""
+        type: string
+      signer_digest:
+        description: "Commit SHA of attest-image.yml that must have signed them. Not enforced when empty, since the build may have used a different pin than this run."
+        required: false
+        default: ""
+        type: string
+      tags:
+        description: "Release refs to point at the verified digest; empty verifies without promoting"
+        required: false
+        default: ""
+        type: string
+      registry:
+        description: "Registry host used for login (e.g. ghcr.io)"
+        required: true
+        type: string
+      environment:
+        description: "GitHub environment the jobs run in, so environment-scoped secrets and deployment protection apply. Environment secrets reach this workflow only through secrets: inherit. Empty uses none."
+        required: false
+        default: ""
+        type: string
+      promote_image:
+        description: "Destination image repository for the tags, when it differs from image. Tags must belong to it. Empty promotes within image."
+        required: false
+        default: ""
+        type: string
+      promote_registry:
+        description: "Registry host for promote_image. Empty uses registry."
+        required: false
+        default: ""
+        type: string
+      runner:
+        description: "Linux runner with Docker, Bash, jq and a gh CLI supporting --bundle-from-oci"
+        required: false
+        default: ubuntu-latest
+        type: string
+    secrets:
+      REGISTRY_USERNAME:
+        description: "Registry username. Defaults to the actor for ghcr.io."
+        required: false
+      REGISTRY_PASSWORD:
+        description: "Registry password. Defaults to the workflow token for ghcr.io."
+        required: false
+      PROMOTE_REGISTRY_USERNAME:
+        required: false
+      PROMOTE_REGISTRY_PASSWORD:
+        required: false
+
+jobs:
+  validate:
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 5
+    # The environment, so its secrets are visible to the credential checks below.
+    environment: ${{ inputs.environment }}
+    permissions: {}
+    steps:
+      - name: Validate inputs
+        env:
+          SOURCE_REF: ${{ inputs.source_ref }}
+          SOURCE_DIGEST: ${{ inputs.source_digest }}
+          SIGNER_DIGEST: ${{ inputs.signer_digest }}
+          PROMOTE_IMAGE: ${{ inputs.promote_image }}
+          PROMOTE_REGISTRY: ${{ inputs.promote_registry }}
+          REGISTRY: ${{ inputs.registry }}
+          HAVE_REGISTRY_CREDS: ${{ secrets.REGISTRY_USERNAME != '' && secrets.REGISTRY_PASSWORD != '' }}
+          HAVE_PROMOTE_CREDS: ${{ secrets.PROMOTE_REGISTRY_USERNAME != '' && secrets.PROMOTE_REGISTRY_PASSWORD != '' }}
+        run: |
+          set -euo pipefail
+          fail() { printf '::error::%s\n' "$*"; exit 1; }
+          [[ "$REGISTRY" == ghcr.io || "$HAVE_REGISTRY_CREDS" == true ]] \
+            || fail 'a registry other than ghcr.io needs REGISTRY_USERNAME and REGISTRY_PASSWORD'
+          [[ -z "$SOURCE_REF" || "$SOURCE_REF" =~ ^refs/(heads|tags)/[A-Za-z0-9._/-]+$ ]] || fail 'source_ref must be a full ref such as refs/heads/main'
+          [[ -z "$SOURCE_DIGEST" || "$SOURCE_DIGEST" =~ ^[a-f0-9]{40}$ ]] || fail 'source_digest must be a full 40-character commit SHA'
+          [[ -z "$SIGNER_DIGEST" || "$SIGNER_DIGEST" =~ ^[a-f0-9]{40}$ ]] || fail 'signer_digest must be a full 40-character commit SHA'
+          if [[ -n "$PROMOTE_IMAGE$PROMOTE_REGISTRY" ]]; then
+            [[ -n "$PROMOTE_IMAGE" ]] || fail 'promote_registry requires promote_image'
+            [[ "$PROMOTE_IMAGE" =~ ^[a-z0-9.-]+(:[0-9]+)?/[a-z0-9._/-]+$ ]] || fail 'promote_image must be a fully qualified, tag-free image repository'
+            host="${PROMOTE_REGISTRY:-$REGISTRY}"
+            [[ "${PROMOTE_IMAGE%%/*}" == "$host" ]] || fail 'promote_image must be on promote_registry'
+            # ghcr.io falls back to the workflow token, which is what a caller using
+            # secrets: inherit has; any other registry needs explicit credentials.
+            if [[ "$host" != "$REGISTRY" && "$host" != ghcr.io ]]; then
+              [[ "$HAVE_PROMOTE_CREDS" == true ]] || fail 'a different promote_registry needs PROMOTE_REGISTRY_USERNAME and PROMOTE_REGISTRY_PASSWORD'
+            fi
+          fi
+
+  verify:
+    needs: validate
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 15
+    environment: ${{ inputs.environment }}
+    permissions:
+      contents: read
+      packages: read
+      attestations: read
+    steps:
+      - name: Validate workflow identity
+        env:
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+          WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
+        run: |
+          [[ "$WORKFLOW_SHA" =~ ^[a-f0-9]{40}$ && -n "$WORKFLOW_REPOSITORY" ]]
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Login to registry
+        uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+        with:
+          registry: ${{ inputs.registry }}
+          username: ${{ secrets.REGISTRY_USERNAME || github.actor }}
+          password: ${{ secrets.REGISTRY_PASSWORD || (inputs.registry == 'ghcr.io' && github.token || '') }}
+
+      - name: Verify signed evidence for the root and every platform
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IMAGE: ${{ inputs.image }}
+          DIGEST: ${{ inputs.digest }}
+          PLATFORMS: ${{ inputs.platforms }}
+          SOURCE_REF: ${{ inputs.source_ref || github.ref }}
+          SOURCE_DIGEST: ${{ inputs.source_digest || github.sha }}
+          SIGNER_DIGEST: ${{ inputs.signer_digest }}
+          SIGNER_REPO: ${{ job.workflow_repository }}
+        run: |
+          set -euo pipefail
+          fail() { printf '::error::%s\n' "$*"; exit 1; }
+          [[ "$IMAGE" =~ ^[a-z0-9.-]+(:[0-9]+)?/[a-z0-9._/-]+$ ]] || fail 'Use a fully qualified, tag-free image repository'
+          [[ "$DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]] || fail 'Invalid image digest'
+
+          # The registry tree is authoritative for which subjects exist.
+          manifest="$(docker buildx imagetools inspect "$IMAGE@$DIGEST" --raw)"
+          if jq -e 'has("manifests")' <<< "$manifest" >/dev/null; then
+            subjects="$(jq -c '[.manifests[] |
+              select(.annotations["vnd.docker.reference.type"] != "attestation-manifest") |
+              {platform: ([.platform.os, .platform.architecture, (.platform.variant // "")] |
+                map(select(. != "")) | join("/") | sub("^linux/arm64/v8$"; "linux/arm64")), digest}]
+              | sort_by(.platform)' <<< "$manifest")"
+            index=true
+          else
+            jq -e 'has("config") and has("layers")' <<< "$manifest" >/dev/null || fail 'Not an image manifest'
+            subjects="$(jq -nc --arg digest "$DIGEST" '[{platform: "single", digest: $digest}]')"
+            index=false
+          fi
+
+          requested="$(jq -nc --arg platforms "$PLATFORMS" '
+            $platforms | gsub(","; "\n") | split("\n") | map(gsub("^\\s+|\\s+$"; "")) | map(select(length > 0))
+            | map(sub("^linux/arm64/v8$"; "linux/arm64")) | sort')"
+          if [[ "$index" == true ]]; then
+            jq -e --argjson requested "$requested" '([.[].platform] | sort) == $requested' <<< "$subjects" >/dev/null \
+              || fail 'Registry platforms differ from the requested platform list'
+          fi
+
+          policy=(--repo "$GITHUB_REPOSITORY" --source-ref "$SOURCE_REF" --source-digest "$SOURCE_DIGEST"
+            --signer-workflow "$SIGNER_REPO/.github/workflows/attest-image.yml" --bundle-from-oci)
+          [[ -z "$SIGNER_DIGEST" ]] || policy+=(--signer-digest "$SIGNER_DIGEST")
+
+          verify() {  # digest predicate-type
+            gh attestation verify "oci://$IMAGE@$1" "${policy[@]}" --predicate-type "$2" >/dev/null \
+              || fail "No valid $2 attestation for $1 from $SOURCE_REF at $SOURCE_DIGEST"
+            echo "verified $2 for $1"
+          }
+          # Same subjects attest mode signs: the root, plus provenance and an SBOM per platform.
+          [[ "$index" == false ]] || verify "$DIGEST" https://slsa.dev/provenance/v1
+          while read -r platform_digest; do
+            verify "$platform_digest" https://slsa.dev/provenance/v1
+            verify "$platform_digest" https://spdx.dev/Document/v2.3
+          done < <(jq -r '.[].digest' <<< "$subjects")
+
+  promote:
+    needs: verify
+    if: inputs.tags != ''
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 10
+    environment: ${{ inputs.environment }}
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout shared scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: dsx-github-actions
+          persist-credentials: false
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Login to registry
+        uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+        with:
+          registry: ${{ inputs.registry }}
+          username: ${{ secrets.REGISTRY_USERNAME || github.actor }}
+          password: ${{ secrets.REGISTRY_PASSWORD || (inputs.registry == 'ghcr.io' && github.token || '') }}
+
+      # Only when the destination is on another registry: its credentials are
+      # separate, and a copy needs both logins present.
+      - name: Login to the destination registry
+        if: inputs.promote_registry != '' && inputs.promote_registry != inputs.registry
+        uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+        with:
+          registry: ${{ inputs.promote_registry }}
+          username: ${{ secrets.PROMOTE_REGISTRY_USERNAME || github.actor }}
+          password: ${{ secrets.PROMOTE_REGISTRY_PASSWORD || (inputs.promote_registry == 'ghcr.io' && github.token || '') }}
+
+      # Attestations do not travel with the copy: the destination holds the
+      # same digest, so verify it against GitHub's attestation store.
+      - name: Promote the verified digest without rebuilding
+        env:
+          IMAGE: ${{ inputs.promote_image || inputs.image }}
+          SOURCE_IMAGE: ${{ inputs.image }}
+          EXPECTED_DIGEST: ${{ inputs.digest }}
+          IMAGE_TAGS: ${{ inputs.tags }}
+        run: bash dsx-github-actions/.github/scripts/promote-attested-image.sh

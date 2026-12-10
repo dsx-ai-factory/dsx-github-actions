@@ -339,6 +339,27 @@ test('all release tags are validated before the first registry write', t => {
   assert.equal(f.commands().length, 0);
 });
 
+test('promotion copies the digest from the source image to a destination on another registry', t => {
+  const f = fixture(t);
+  const destination = 'registry.example.com/team/app';
+  const result = f.run(path.join(scripts, 'promote-attested-image.sh'), {
+    IMAGE: destination, SOURCE_IMAGE: image, IMAGE_TAGS: `${destination}:v1\n${destination}:sha-abc`,
+  });
+  assert.equal(result.status, 0, result.stderr);
+  const create = f.commands().find(c => c.includes('create'));
+  assert.equal(create.at(-1), `${image}@${f.metadata.digest}`);
+  assert.deepEqual(create.filter((a, i) => create[i - 1] === '--tag'), [`${destination}:v1`, `${destination}:sha-abc`]);
+});
+
+test('release tags must belong to the destination, not the source, when they differ', t => {
+  const f = fixture(t);
+  const result = f.run(path.join(scripts, 'promote-attested-image.sh'), {
+    IMAGE: 'registry.example.com/team/app', SOURCE_IMAGE: image, IMAGE_TAGS: `${image}:v1`,
+  });
+  assert.notEqual(result.status, 0);
+  assert.equal(f.commands().length, 0);
+});
+
 test('promotion fails if a release tag resolves to another digest', t => {
   const f = fixture(t);
   assert.notEqual(f.run(path.join(scripts, 'promote-attested-image.sh'), { PROMOTED_DIGEST: fakeDigest }).status, 0);
