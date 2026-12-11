@@ -31,36 +31,67 @@ on:
         description: "Registry host used for login (e.g. ghcr.io)"
         required: true
         type: string
+      registry_username:
+        description: "Registry username when it is not a secret, such as NGC's $oauthtoken"
+        required: false
+        default: ""
+        type: string
+      attestation_store:
+        description: "registry pushes attestations next to the image; github keeps them in GitHub's store, for registries without the OCI referrers API"
+        required: false
+        default: registry
+        type: string
+      promote_image:
+        description: "A second repository, on any registry, that tags may also name"
+        required: false
+        default: ""
+        type: string
+      environment:
+        description: "GitHub environment every job runs in"
+        required: false
+        default: ""
+        type: string
       runner:
         description: "Linux runner with Docker, Bash, jq and a gh CLI supporting --bundle-from-oci"
         required: false
         default: ubuntu-latest
         type: string
     secrets:
+      # Both default to the workflow's own credentials on ghcr.io.
       REGISTRY_USERNAME:
-        required: true
+        required: false
       REGISTRY_PASSWORD:
-        required: true
+        required: false
+      PROMOTE_REGISTRY_USERNAME:
+        required: false
+      PROMOTE_REGISTRY_PASSWORD:
+        required: false
 
 jobs:
   prepare:
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 10
+    environment: ${{ inputs.environment }}
     permissions:
       contents: read
       packages: read
     outputs:
       matrix: ${{ steps.subjects.outputs.matrix }}
     steps:
-      - name: Validate workflow identity and evidence ID
+      - name: Validate workflow identity and inputs
         env:
           WORKFLOW_SHA: ${{ job.workflow_sha }}
           WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
           ARTIFACT_ID: ${{ inputs.sbom_artifact_id }}
+          STORE: ${{ inputs.attestation_store }}
+          PROMOTE_IMAGE: ${{ inputs.promote_image }}
         run: |
           [[ "$WORKFLOW_SHA" =~ ^[a-f0-9]{40}$ && -n "$WORKFLOW_REPOSITORY" ]]
           # An empty ID would download every artifact; require exactly one.
           [[ "$ARTIFACT_ID" =~ ^[1-9][0-9]*$ ]]
+          [[ "$STORE" == registry || "$STORE" == github ]]
+          # The first segment must be a registry host, as Docker reads it.
+          [[ -z "$PROMOTE_IMAGE" || "$PROMOTE_IMAGE" =~ ^(([a-z0-9-]+\.)+[a-z0-9-]+(:[0-9]+)?|[a-z0-9-]+:[0-9]+|localhost)/[a-z0-9._/-]+$ ]]
 
       - name: Checkout shared scripts
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -84,8 +115,8 @@ jobs:
         uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
         with:
           registry: ${{ inputs.registry }}
-          username: ${{ secrets.REGISTRY_USERNAME }}
-          password: ${{ secrets.REGISTRY_PASSWORD }}
+          username: ${{ inputs.registry_username || secrets.REGISTRY_USERNAME || github.actor }}
+          password: ${{ secrets.REGISTRY_PASSWORD || (inputs.registry == 'ghcr.io' && github.token || '') }}
 
       - name: Validate every platform before signing
         id: subjects
@@ -100,6 +131,7 @@ jobs:
     needs: prepare
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 15
+    environment: ${{ inputs.environment }}
     permissions:
       contents: read
       packages: write
@@ -120,15 +152,15 @@ jobs:
         uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
         with:
           registry: ${{ inputs.registry }}
-          username: ${{ secrets.REGISTRY_USERNAME }}
-          password: ${{ secrets.REGISTRY_PASSWORD }}
+          username: ${{ inputs.registry_username || secrets.REGISTRY_USERNAME || github.actor }}
+          password: ${{ secrets.REGISTRY_PASSWORD || (inputs.registry == 'ghcr.io' && github.token || '') }}
 
       - name: Attest build provenance
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-name: ${{ inputs.image }}
           subject-digest: ${{ matrix.digest }}
-          push-to-registry: true
+          push-to-registry: ${{ inputs.attestation_store == 'registry' }}
           create-storage-record: false
 
       - name: Attest platform SBOM
@@ -138,10 +170,10 @@ jobs:
           subject-name: ${{ inputs.image }}
           subject-digest: ${{ matrix.digest }}
           sbom-path: evidence/${{ matrix.sbom }}
-          push-to-registry: true
+          push-to-registry: ${{ inputs.attestation_store == 'registry' }}
           create-storage-record: false
 
-      - name: Verify signed evidence from the registry
+      - name: Verify signed evidence
         env:
           GH_TOKEN: ${{ github.token }}
           IMAGE: ${{ inputs.image }}
@@ -149,11 +181,12 @@ jobs:
           SBOM: ${{ matrix.sbom }}
           SIGNER_REPO: ${{ job.workflow_repository }}
           SIGNER_SHA: ${{ job.workflow_sha }}
+          STORE: ${{ inputs.attestation_store }}
         run: |
           set -euo pipefail
           policy=(--repo "$GITHUB_REPOSITORY" --source-ref "$GITHUB_REF" --source-digest "$GITHUB_SHA"
-            --signer-workflow "$SIGNER_REPO/.github/workflows/attest-image.yml" --signer-digest "$SIGNER_SHA"
-            --bundle-from-oci)
+            --signer-workflow "$SIGNER_REPO/.github/workflows/attest-image.yml" --signer-digest "$SIGNER_SHA")
+          [[ "$STORE" == github ]] || policy+=(--bundle-from-oci)
           gh attestation verify "oci://$IMAGE@$DIGEST" "${policy[@]}" \
             --predicate-type https://slsa.dev/provenance/v1
           if [[ -n "$SBOM" ]]; then
@@ -168,6 +201,7 @@ jobs:
     if: inputs.tags != '' && needs.attest.result == 'success'
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 10
+    environment: ${{ inputs.environment }}
     permissions:
       contents: read
       packages: write
@@ -187,12 +221,28 @@ jobs:
         uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
         with:
           registry: ${{ inputs.registry }}
-          username: ${{ secrets.REGISTRY_USERNAME }}
-          password: ${{ secrets.REGISTRY_PASSWORD }}
+          username: ${{ inputs.registry_username || secrets.REGISTRY_USERNAME || github.actor }}
+          password: ${{ secrets.REGISTRY_PASSWORD || (inputs.registry == 'ghcr.io' && github.token || '') }}
+
+      - name: Find the second registry
+        id: second
+        if: inputs.promote_image != ''
+        env:
+          PROMOTE_IMAGE: ${{ inputs.promote_image }}
+        run: echo "host=${PROMOTE_IMAGE%%/*}" >> "$GITHUB_OUTPUT"
+
+      - name: Login to the second registry
+        if: steps.second.outputs.host != '' && steps.second.outputs.host != inputs.registry
+        uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+        with:
+          registry: ${{ steps.second.outputs.host }}
+          username: ${{ secrets.PROMOTE_REGISTRY_USERNAME || github.actor }}
+          password: ${{ secrets.PROMOTE_REGISTRY_PASSWORD || (steps.second.outputs.host == 'ghcr.io' && github.token || '') }}
 
       - name: Promote the verified digest without rebuilding
         env:
           IMAGE: ${{ inputs.image }}
+          PROMOTE_IMAGE: ${{ inputs.promote_image }}
           EXPECTED_DIGEST: ${{ inputs.digest }}
           IMAGE_TAGS: ${{ inputs.tags }}
         run: bash dsx-github-actions/.github/scripts/promote-attested-image.sh
