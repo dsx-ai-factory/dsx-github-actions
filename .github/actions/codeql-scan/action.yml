@@ -110,8 +110,8 @@ runs:
         echo "Working directory: $(pwd)"
         echo "Workspace: ${{ github.workspace }}"
 
-        # Find SARIF file (CodeQL outputs to results directory)
-        SARIF_FILE=$(find ${{ github.workspace }}/results -name "*.sarif" -type f 2>/dev/null | head -1)
+        # Merge the SARIF files (CodeQL writes one per language to the results directory)
+        SARIF_FILE=$(bash "$GITHUB_ACTION_PATH/scripts/merge-sarif.sh" "${{ github.workspace }}/results" "$RUNNER_TEMP/codeql-scan-comment.sarif")
 
         if [ -z "$SARIF_FILE" ]; then
           echo "⚠️ No SARIF file found in results directory, skipping PR comment"
@@ -234,8 +234,8 @@ runs:
           exit 0
         fi
 
-        # Find SARIF file
-        SARIF_FILE=$(find ${{ github.workspace }}/results -name "*.sarif" -type f 2>/dev/null | head -1)
+        # Merge the SARIF files (CodeQL writes one per language)
+        SARIF_FILE=$(bash "$GITHUB_ACTION_PATH/scripts/merge-sarif.sh" "${{ github.workspace }}/results" "$RUNNER_TEMP/codeql-scan-gate.sarif")
 
         if [ -z "$SARIF_FILE" ]; then
           echo "⚠️ No SARIF file found, cannot determine if issues exist"
