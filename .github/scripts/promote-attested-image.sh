@@ -37,7 +37,8 @@ if [[ "${IMMUTABLE_TAGS:-false}" == true ]]; then
         echo "::error::$tag already exists at another digest. Delete it to publish a new build under it."
         exit 1
       }
-    elif ! grep -qi 'not found' "$err"; then
+    # Only buildx's missing-tag error counts; an auth failure can also say "Not Found".
+    elif [[ "$(tail -n 1 "$err")" != *"$tag: not found" ]]; then
       echo "::error::Could not check $tag: $(<"$err")"
       exit 1
     fi

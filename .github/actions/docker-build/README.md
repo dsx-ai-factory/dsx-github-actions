@@ -231,7 +231,7 @@ GitHub's store, not the registry.
 | `attestation_store` | `github` keeps attestations in GitHub's store, for registries without the OCI referrers API. |
 | `subject_name` | Name the attestations record instead of `image`, with `attestation_store: github`. For an image in a private registry, a public name keeps the private path out of attestations anyone can read once the repository is public. Verification matches by digest, not name. |
 | `promote_image` | A second repository, on any registry, that `tags` may also name. On a different registry other than `ghcr.io`, it needs `PROMOTE_REGISTRY_USERNAME` and `PROMOTE_REGISTRY_PASSWORD`. On the same registry, the source credentials must be able to write it: Docker holds one credential per registry. |
-| `immutable_tags` | Refuse any tag in `tags` that already points at another digest, checked in both repositories before the first tag is written. A tag already at this digest passes, so re-running failed jobs finishes an interrupted release. Use it for release tags, not for moving tags such as `latest`. |
+| `immutable_tags` | Refuse any tag in `tags` that already points at another digest, checked in both repositories before the first tag is written. A tag already at this digest passes, so re-running failed jobs finishes an interrupted release. Use it for release tags, not for moving tags such as `latest`. The check and the write are separate registry calls, so serialize release runs per tag, for example with `concurrency: { group: release-${{ github.ref }}, cancel-in-progress: false }`. |
 
 The workflow outputs `platform_digests`, a JSON object mapping each platform,
 such as `linux/amd64`, to the manifest digest it verified against the registry.

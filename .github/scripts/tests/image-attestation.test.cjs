@@ -386,6 +386,9 @@ for (const [name, overrides, success] of [
   ['tags already at the attested digest', { EXISTING_DIGEST: 'self' }, true],
   ['a tag at another digest', { EXISTING_DIGEST: fakeDigest }, false],
   ['a registry error', { INSPECT_ERROR: 'ERROR: unauthorized' }, false],
+  ['a token endpoint answering 404 Not Found', {
+    INSPECT_ERROR: 'ERROR: failed to authorize: failed to fetch anonymous token: unexpected status from GET request to https://registry.example/token: 404 Not Found',
+  }, false],
 ]) {
   test(`immutable tags: ${name}`, t => {
     const f = fixture(t);
