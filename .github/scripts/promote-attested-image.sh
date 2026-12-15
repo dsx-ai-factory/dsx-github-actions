@@ -26,6 +26,23 @@ while IFS= read -r tag; do
   tags+=(--tag "$tag")
 done <<< "$IMAGE_TAGS"
 (( ${#tags[@]} > 0 ))
+# A tag already at this digest is an interrupted run finishing; any other is refused.
+if [[ "${IMMUTABLE_TAGS:-false}" == true ]]; then
+  err="$(mktemp)"
+  trap 'rm -f "$err"' EXIT
+  while IFS= read -r tag; do
+    [[ -n "$tag" ]] || continue
+    if existing="$(docker buildx imagetools inspect "$tag" --format '{{json .Manifest}}' 2>"$err")"; then
+      [[ "$(jq -er '.digest' <<< "$existing")" == "$EXPECTED_DIGEST" ]] || {
+        echo "::error::$tag already exists at another digest. Delete it to publish a new build under it."
+        exit 1
+      }
+    elif ! grep -qi 'not found' "$err"; then
+      echo "::error::Could not check $tag: $(<"$err")"
+      exit 1
+    fi
+  done <<< "$IMAGE_TAGS"
+fi
 # Do not wrap a plain single-platform manifest in a new index.
 docker buildx imagetools create --prefer-index=false "${tags[@]}" "$IMAGE@$EXPECTED_DIGEST"
 while IFS= read -r tag; do

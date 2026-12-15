@@ -56,7 +56,13 @@ if (args[0] === 'buildx') {
   if (args.includes('--raw')) process.stdout.write(fs.readFileSync(process.env.MANIFEST));
   else if (args.includes('--format')) {
     const format = args[args.indexOf('--format') + 1];
-    if (format === '{{json .Manifest}}') process.stdout.write(JSON.stringify({digest: process.env.PROMOTED_DIGEST || metadata.digest}));
+    if (format === '{{json .Manifest}}') {
+      // Before the first write, a tag is missing unless EXISTING_DIGEST says otherwise.
+      if (!fs.readFileSync(process.env.COMMANDS, 'utf8').includes('"create"')) {
+        if (process.env.EXISTING_DIGEST) process.stdout.write(JSON.stringify({digest: process.env.EXISTING_DIGEST}));
+        else { process.stderr.write(process.env.INSPECT_ERROR || 'ERROR: ' + args.at(-3) + ': not found'); process.exit(1); }
+      } else process.stdout.write(JSON.stringify({digest: process.env.PROMOTED_DIGEST || metadata.digest}));
+    }
     else process.stdout.write('Name: fixture\\nDigest: ' + metadata.digest);
   }
   process.exit(0);
@@ -105,7 +111,8 @@ if (args.includes('syft-test')) {
     assert.equal(result.status, 0, result.stderr);
   };
   const prepare = (overrides = {}) => run(path.join(scripts, 'prepare-image-attestation.sh'), overrides);
-  const matrix = () => JSON.parse(fs.readFileSync(env.GITHUB_OUTPUT, 'utf8').trim().split('matrix=')[1]).include;
+  const matrix = () => JSON.parse(fs.readFileSync(env.GITHUB_OUTPUT, 'utf8').split('\n')
+    .find(line => line.startsWith('matrix=')).slice('matrix='.length)).include;
   return { dir, reports, env, metadata, manifest, write, run, commands, generate, prepare, matrix };
 }
 
@@ -137,6 +144,15 @@ for (const [name, arches, plain, subjects] of [
     }
   });
 }
+
+test('preparation outputs each verified platform digest', t => {
+  const f = fixture(t);
+  f.generate();
+  assert.equal(f.prepare().status, 0);
+  const line = fs.readFileSync(f.env.GITHUB_OUTPUT, 'utf8').split('\n').find(l => l.startsWith('platform_digests='));
+  assert.deepEqual(JSON.parse(line.slice('platform_digests='.length)),
+    Object.fromEntries(f.metadata.platforms.map(p => [p.platform, p.digest])));
+});
 
 test('arm64/v8 input is normalized consistently', t => {
   const f = fixture(t, ['arm64']);
@@ -364,6 +380,21 @@ test('promotion fails if a release tag resolves to another digest', t => {
   const f = fixture(t);
   assert.notEqual(f.run(path.join(scripts, 'promote-attested-image.sh'), { PROMOTED_DIGEST: fakeDigest }).status, 0);
 });
+
+for (const [name, overrides, success] of [
+  ['missing tags', {}, true],
+  ['tags already at the attested digest', { EXISTING_DIGEST: 'self' }, true],
+  ['a tag at another digest', { EXISTING_DIGEST: fakeDigest }, false],
+  ['a registry error', { INSPECT_ERROR: 'ERROR: unauthorized' }, false],
+]) {
+  test(`immutable tags: ${name}`, t => {
+    const f = fixture(t);
+    if (overrides.EXISTING_DIGEST === 'self') overrides.EXISTING_DIGEST = f.metadata.digest;
+    const result = f.run(path.join(scripts, 'promote-attested-image.sh'), { IMMUTABLE_TAGS: 'true', ...overrides });
+    assert.equal(result.status === 0, success, result.stderr);
+    assert.equal(f.commands().some(c => c.includes('create')), success, 'refusal must precede every write');
+  });
+}
 
 function spdxFixture(t, overrides = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'spdx-limit-test-'));
