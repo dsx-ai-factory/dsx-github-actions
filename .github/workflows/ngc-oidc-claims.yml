@@ -1,31 +1,28 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-name: Test read-only registry access with GitHub OIDC
+name: Check NGC denial on an unapproved branch
 
 on:
   push:
-    branches: [poc/ngc-oidc-claims]
+    branches: [poc/ngc-oidc-denied]
 
 permissions: {}
 
 jobs:
   verify:
-    if: github.repository == 'dsx-ai-factory/dsx-github-actions' && github.event.before == 'c18f1ddd71c59b2a47836447c953667f7591e790' && github.run_attempt == '1'
+    if: github.repository == 'dsx-ai-factory/dsx-github-actions' && github.event.created && github.run_attempt == '1'
     runs-on: ubuntu-latest
-    timeout-minutes: 6
+    timeout-minutes: 3
     permissions:
       id-token: write
     steps:
-      - name: Verify GitHub identity and pull the test image without running it
+      - name: Verify branch identity and require the expected NGC denial
         env:
-          TEST_CONFIG: ${{ secrets.DSX_OIDC_READ_TEST_91D28F }}
+          TEST_CONNECTION: ${{ secrets.DSX_OIDC_NEGATIVE_73AD92 }}
         run: |
           node --input-type=module <<'JS'
           import { createPublicKey, verify } from 'node:crypto';
-          import { execFileSync } from 'node:child_process';
-          import { mkdtempSync, rmSync } from 'node:fs';
-          import { join } from 'node:path';
 
           const issuer = 'https://token.actions.githubusercontent.com';
           const audience = 'sts.api.nvidia.com';
@@ -35,16 +32,16 @@ jobs:
             repository_id: '1103784939',
             runner_environment: 'github-hosted',
             sha: process.env.GITHUB_SHA,
-            ref: 'refs/heads/poc/ngc-oidc-claims',
-            sub: 'repo:dsx-ai-factory@311157577/dsx-github-actions@1103784939:ref:refs/heads/poc/ngc-oidc-claims',
-            workflow_ref: 'dsx-ai-factory/dsx-github-actions/.github/workflows/ngc-oidc-claims.yml@refs/heads/poc/ngc-oidc-claims',
+            ref: 'refs/heads/poc/ngc-oidc-denied',
+            sub: 'repo:dsx-ai-factory@311157577/dsx-github-actions@1103784939:ref:refs/heads/poc/ngc-oidc-denied',
+            workflow_ref: 'dsx-ai-factory/dsx-github-actions/.github/workflows/ngc-oidc-claims.yml@refs/heads/poc/ngc-oidc-denied',
           };
 
           // Never print response bodies, tokens, or exceptions containing claim values.
           let phase = 'checking test configuration';
           try {
-            const { connection, image } = JSON.parse(process.env.TEST_CONFIG);
-            if (!connection || !image?.startsWith('nvcr.io/') || !image.endsWith(':latest')) throw new Error();
+            const connection = process.env.TEST_CONNECTION;
+            if (!connection) throw new Error();
             phase = 'requesting the identity token';
             const url = new URL(process.env.ACTIONS_ID_TOKEN_REQUEST_URL);
             url.searchParams.set('audience', audience);
@@ -94,34 +91,13 @@ jobs:
                 audience: 'private-registry',
               }),
             });
-            if (!exchange.ok) {
-              phase += ' (HTTP ' + exchange.status + ')';
-              throw new Error();
-            }
-            const { access_token } = await exchange.json();
-            if (typeof access_token !== 'string' || !access_token) throw new Error();
-            console.log('NGC token exchange passed.');
-
-            const dir = mkdtempSync(join(process.env.RUNNER_TEMP, 'ngc-test-'));
-            try {
-              const env = { PATH: process.env.PATH, HOME: dir, DOCKER_CONFIG: dir };
-              phase = 'logging in to the registry';
-              execFileSync('docker', ['login', 'nvcr.io', '-u', '$oauthtoken', '--password-stdin'],
-                { input: access_token, env, stdio: ['pipe', 'ignore', 'ignore'], timeout: 20000 });
-              phase = 'pulling the image';
-              execFileSync('docker', ['pull', '--quiet', image],
-                { env, stdio: 'ignore', timeout: 240000 });
-              phase = 'checking the downloaded image digest';
-              const refs = execFileSync('docker', ['image', 'inspect', '--format', '{{json .RepoDigests}}', image],
-                { env, stdio: ['ignore', 'pipe', 'ignore'], encoding: 'utf8' });
-              if (!JSON.parse(refs).some(ref => ref.startsWith(image.split(':')[0] + '@sha256:') &&
-                  /@sha256:[0-9a-f]{64}$/.test(ref))) throw new Error();
-              console.log('Read-only pull and local digest check passed.');
-            } finally {
-              rmSync(dir, { recursive: true, force: true });
-            }
+            phase = 'checking the denial (HTTP ' + exchange.status + ')';
+            if (exchange.status !== 403) throw new Error();
+            const result = await exchange.json();
+            if (result.error !== 'no_matching_policies' || 'access_token' in result) throw new Error();
+            console.log('Expected NGC denial verified: HTTP 403 no_matching_policies, no access token.');
           } catch {
-            console.error('::error::Registry test failed while ' + phase);
+            console.error('::error::Negative test failed while ' + phase);
             process.exitCode = 1;
           }
           JS
