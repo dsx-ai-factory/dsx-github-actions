@@ -5,6 +5,7 @@ import base64
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tempfile
@@ -14,6 +15,7 @@ ROOT = Path(__file__).resolve().parents[3]
 TAG = ROOT / ".github/actions/git-tag/scripts/tag.sh"
 ASKPASS = TAG.with_name("git-askpass.sh")
 AUTH = ROOT / ".github/actions/docker-build/scripts/prepare-registry-auth.sh"
+TRUFFLEHOG = ROOT / ".github/actions/trufflehog-scan/action.yml"
 
 
 class ActionSecurityTests(unittest.TestCase):
@@ -162,13 +164,12 @@ if 'push' in args:
         self.assertIn("password=fixture-token-only\n", result.stdout)
         self.assertNotIn("fixture-token-only", result.stderr)
 
+    def yq(self, *args):
+        return subprocess.run(["yq", *args], capture_output=True, text=True, check=True, timeout=15).stdout
+
     def workflow_steps(self):
         workflow = ROOT / ".github/workflows/promote-image.yml"
-        result = subprocess.run(
-            ["yq", "-o=json", ".jobs.promote.steps", str(workflow)],
-            capture_output=True, text=True, check=True, timeout=15,
-        )
-        return json.loads(result.stdout)
+        return json.loads(self.yq("-o=json", ".jobs.promote.steps", str(workflow)))
 
     def run_step(self, step, env):
         return subprocess.run(
@@ -220,6 +221,23 @@ print('{}')
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertIn(f"docker://{payload}", self.calls()[-1])
                 self.assertFalse((self.root / "injected").exists())
+
+    def test_trufflehog_image_is_pinned_to_the_action_release(self):
+        # The pinned action runs ghcr.io/trufflesecurity/trufflehog:<version>, so a
+        # mutable default changes the scanner even though the action SHA is fixed.
+        action = json.loads(self.yq("-o=json", ".", str(TRUFFLEHOG)))
+        scan = next(step for step in action["runs"]["steps"] if step.get("id") == "trufflehog")
+        self.assertRegex(scan["uses"], r"^trufflesecurity/trufflehog@[0-9a-f]{40}$")
+        self.assertEqual(scan["with"].get("version"), "${{ inputs.version }}")
+        comment = self.yq('.runs.steps[] | select(.id == "trufflehog") | .uses | line_comment', str(TRUFFLEHOG))
+        release = re.search(r"\bv(\d+\.\d+\.\d+)\b", comment)
+        self.assertIsNotNone(release, comment)
+        self.assertRegex(action["inputs"]["version"]["default"],
+                         rf"^{re.escape(release[1])}@sha256:[0-9a-f]{{64}}$")
+        # GHSA-fg8w-m62h-jvvw: releases before 3.98.0 let file names inject
+        # workflow commands through the --github-actions output of the action.
+        self.assertGreaterEqual(tuple(map(int, release[1].split("."))), (3, 98, 0),
+                                f"v{release[1]} is affected by GHSA-fg8w-m62h-jvvw")
 
 
 if __name__ == "__main__":

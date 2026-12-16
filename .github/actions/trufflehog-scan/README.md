@@ -103,7 +103,6 @@ jobs:
 - uses: dsx-ai-factory/dsx-github-actions/.github/actions/trufflehog-scan@main
   with:
     path: "./src"
-    version: "3.63.0"
     extra-args: "--results=verified,unknown --json"
     post-pr-comment: "true"
 ```
@@ -116,10 +115,20 @@ jobs:
 | `base`             | Start scanning from this commit/branch                                              | No       | `''`                  |
 | `head`             | Scan commits until this commit/branch                                               | No       | `''`                  |
 | `extra-args`       | Extra arguments to pass to TruffleHog CLI                                           | No       | `''`                  |
-| `version`          | TruffleHog version to use                                                           | No       | `latest`              |
+| `version`          | TruffleHog image tag to run, see [Scanner image](#scanner-image)                    | No       | `3.100.1` by digest   |
 | `post-pr-comment`  | Post results as PR comment                                                          | No       | `false`               |
 | `fail-on-findings` | Fail the workflow if secrets are found (quality gate). Set to `false` to only warn. | No       | `true`                |
 | `github-token`     | GitHub token for PR comments                                                        | No       | `${{ github.token }}` |
+
+### Scanner image
+
+The wrapped TruffleHog action runs `ghcr.io/trufflesecurity/trufflehog:<version>`. The default `version` is the image of the same release as the pinned action, pinned by digest, so the scanner does not change between runs:
+
+```yaml
+version: "3.100.1@sha256:9c7a8325d43a4af2960d3f21d61a08981d8a1bf0542e007efa2e47097e386452"
+```
+
+To run another release, pass its tag in the same form, with the image digest. Use 3.98.0 or later: earlier releases are affected by [GHSA-fg8w-m62h-jvvw](https://github.com/trufflesecurity/trufflehog/security/advisories/GHSA-fg8w-m62h-jvvw). A plain tag such as `latest` still works, but a tag can be moved, so the scanner is no longer pinned.
 
 ### Common Extra Arguments
 
@@ -216,7 +225,7 @@ with:
 
 When `post-pr-comment` is enabled, the action:
 
-1. **Wraps Official Action**: Uses the battle-tested `trufflesecurity/trufflehog@main` action
+1. **Wraps Official Action**: Uses the battle-tested `trufflesecurity/trufflehog` action, pinned by commit SHA
 2. **Parses Exit Code**: Detects secrets based on TruffleHog's exit code
    - `0` = No secrets found (clean)
    - `183` = Secrets detected
