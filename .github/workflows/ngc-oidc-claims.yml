@@ -11,7 +11,7 @@ permissions: {}
 
 jobs:
   verify:
-    if: github.repository == 'dsx-ai-factory/dsx-github-actions' && github.event.before == 'c18f1ddd71c59b2a47836447c953667f7591e790' && github.run_attempt == '1'
+    if: github.repository == 'dsx-ai-factory/dsx-github-actions' && github.event.before == '28b5efc39cc516183f421f221d9b50e6dd60d045' && github.run_attempt == '1'
     runs-on: ubuntu-latest
     timeout-minutes: 6
     permissions:
@@ -19,7 +19,7 @@ jobs:
     steps:
       - name: Verify GitHub identity and pull the test image without running it
         env:
-          TEST_CONFIG: ${{ secrets.DSX_OIDC_READ_TEST_91D28F }}
+          TEST_CONNECTION: ${{ secrets.DSX_OIDC_LOG_TEST_A241F0 }}
         run: |
           node --input-type=module <<'JS'
           import { createPublicKey, verify } from 'node:crypto';
@@ -43,8 +43,9 @@ jobs:
           // Never print response bodies, tokens, or exceptions containing claim values.
           let phase = 'checking test configuration';
           try {
-            const { connection, image } = JSON.parse(process.env.TEST_CONFIG);
-            if (!connection || !image?.startsWith('nvcr.io/') || !image.endsWith(':latest')) throw new Error();
+            const connection = process.env.TEST_CONNECTION;
+            if (!connection) throw new Error();
+            const image = 'nvcr.io/0837451325059433/carbide-dev/nvmetal-carbide-extras:latest';
             phase = 'requesting the identity token';
             const url = new URL(process.env.ACTIONS_ID_TOKEN_REQUEST_URL);
             url.searchParams.set('audience', audience);
@@ -112,10 +113,23 @@ jobs:
               execFileSync('docker', ['pull', '--quiet', image],
                 { env, stdio: 'ignore', timeout: 240000 });
               phase = 'checking the downloaded image digest';
-              const refs = execFileSync('docker', ['image', 'inspect', '--format', '{{json .RepoDigests}}', image],
+              const refs = execFileSync('docker', ['image', 'inspect', '--format',
+                '{{json .RepoTags}}|{{json .RepoDigests}}', image],
                 { env, stdio: ['ignore', 'pipe', 'ignore'], encoding: 'utf8' });
-              if (!JSON.parse(refs).some(ref => ref.startsWith(image.split(':')[0] + '@sha256:') &&
-                  /@sha256:[0-9a-f]{64}$/.test(ref))) throw new Error();
+              const [tags, digests] = refs.trim().split('|').map(part => JSON.parse(part));
+              const pulled = tags.find(tag => tag === image);
+              if (!pulled) throw new Error();
+              const [path, tag] = pulled.split(':');
+              const matches = digests.filter(ref => ref.startsWith(path + '@'));
+              if (matches.length !== 1) throw new Error();
+              const digest = matches[0].slice(path.length + 1);
+              if (!/^sha256:[0-9a-f]{64}$/.test(digest)) throw new Error();
+              const [registry, org, team, name] = path.split('/');
+              console.log('Registry: ' + registry);
+              console.log('Repository: ' + org + '/' + team);
+              console.log('Image: ' + name);
+              console.log('Tag: ' + tag);
+              console.log('Digest: ' + digest);
               console.log('Read-only pull and local digest check passed.');
             } finally {
               rmSync(dir, { recursive: true, force: true });
