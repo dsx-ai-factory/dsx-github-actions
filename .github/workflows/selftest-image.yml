@@ -1,0 +1,182 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+name: Self-test image workflows
+
+# Runs docker-build.yml, attest-image.yml and promote-image.yml for real, as a
+# caller would, on GitHub-hosted runners. Images go to ttl.sh, an anonymous
+# registry whose images expire, so no credential or package is involved; the
+# registry password is a placeholder because ttl.sh accepts any login.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 6 * * 1"
+  push:
+    branches:
+      - main
+      - pull-request/**
+    paths:
+      - .github/workflows/selftest-image.yml
+      - .github/tests/selftest/**
+      - .github/workflows/docker-build.yml
+      - .github/workflows/attest-image.yml
+      - .github/workflows/promote-image.yml
+      - .github/actions/docker-build/**
+      - .github/scripts/prepare-image-attestation.sh
+      - .github/scripts/promote-attested-image.sh
+
+permissions: {}
+
+concurrency:
+  group: selftest-image-${{ github.ref }}
+  cancel-in-progress: ${{ startsWith(github.ref, 'refs/heads/pull-request/') }}
+
+jobs:
+  names:
+    name: Names
+    if: github.repository == 'dsx-ai-factory/dsx-github-actions'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      image: ${{ steps.n.outputs.image }}
+    steps:
+      - id: n
+        run: echo "image=ttl.sh/dsx-github-actions-selftest-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build
+    needs: names
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/docker-build.yml
+    with:
+      image: ${{ needs.names.outputs.image }}
+      tags: ${{ needs.names.outputs.image }}:sha-${{ github.sha }}
+      context: .github/tests/selftest
+      dockerfile: .github/tests/selftest/Dockerfile
+      platforms: linux/amd64,linux/arm64
+      registry: ttl.sh
+      registry_username: selftest
+      buildkit_config: ""
+      push: true
+      prepare_attestation: true
+      cache: false
+    secrets:
+      REGISTRY_PASSWORD: ${{ 'placeholder' }}
+
+  # A second image from the same source, at another digest.
+  build-other:
+    name: Build another digest
+    needs: names
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/docker-build.yml
+    with:
+      image: ${{ needs.names.outputs.image }}
+      tags: ${{ needs.names.outputs.image }}:other
+      context: .github/tests/selftest
+      dockerfile: .github/tests/selftest/Dockerfile
+      platforms: linux/amd64,linux/arm64
+      registry: ttl.sh
+      registry_username: selftest
+      buildkit_config: ""
+      build_args: SELFTEST=2
+      push: true
+      cache: false
+    secrets:
+      REGISTRY_PASSWORD: ${{ 'placeholder' }}
+
+  # Publishes :v1 to the image and to a second repository with immutable_tags.
+  attest:
+    name: Attest and publish
+    needs: [names, build]
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    uses: ./.github/workflows/attest-image.yml
+    with:
+      image: ${{ needs.names.outputs.image }}
+      digest: ${{ needs.build.outputs.digest }}
+      platforms: linux/amd64,linux/arm64
+      sbom_artifact_id: ${{ needs.build.outputs.sbom_artifact_id }}
+      tags: |
+        ${{ needs.names.outputs.image }}:v1
+        ${{ needs.names.outputs.image }}-copy:v1
+      promote_image: ${{ needs.names.outputs.image }}-copy
+      registry: ttl.sh
+      registry_username: selftest
+      attestation_store: github
+      immutable_tags: true
+    secrets:
+      REGISTRY_PASSWORD: ${{ 'placeholder' }}
+
+  promote:
+    name: Promote
+    needs: [names, attest]
+    permissions:
+      contents: read
+    uses: ./.github/workflows/promote-image.yml
+    with:
+      source: ${{ needs.names.outputs.image }}
+      source_tag: v1
+      destination: ${{ needs.names.outputs.image }}-promoted
+      destination_tag: v1
+    secrets:
+      SOURCE_USERNAME: ${{ 'selftest' }}
+      SOURCE_PASSWORD: ${{ 'placeholder' }}
+      DEST_USERNAME: ${{ 'selftest' }}
+      DEST_PASSWORD: ${{ 'placeholder' }}
+
+  check:
+    name: Check
+    needs: [names, build, build-other, attest, promote]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Check the published tags and outputs
+        env:
+          IMAGE: ${{ needs.names.outputs.image }}
+          FIRST: ${{ needs.build.outputs.digest }}
+          OTHER: ${{ needs.build-other.outputs.digest }}
+          PLATFORM_DIGESTS: ${{ needs.attest.outputs.platform_digests }}
+          PROMOTED: ${{ needs.promote.outputs.destination_digest }}
+        run: |
+          set -euo pipefail
+          digest() { docker buildx imagetools inspect "$1" --format '{{json .Manifest}}' | jq -er .digest; }
+          [[ "$FIRST" =~ ^sha256:[a-f0-9]{64}$ && "$OTHER" =~ ^sha256:[a-f0-9]{64}$ && "$FIRST" != "$OTHER" ]]
+          for ref in "$IMAGE:v1" "$IMAGE-copy:v1" "$IMAGE-promoted:v1"; do
+            [[ "$(digest "$ref")" == "$FIRST" ]] || { echo "::error::$ref is not $FIRST"; exit 1; }
+          done
+          [[ "$PROMOTED" == "$FIRST" ]] || { echo "::error::promote-image reported $PROMOTED"; exit 1; }
+          registry="$(docker buildx imagetools inspect --raw "$IMAGE@$FIRST" | jq -cS '[.manifests[]
+            | select(.annotations["vnd.docker.reference.type"] != "attestation-manifest")
+            | {(.platform.os + "/" + .platform.architecture): .digest}] | add')"
+          [[ "$(jq -cS . <<< "$PLATFORM_DIGESTS")" == "$registry" ]] \
+            || { echo "::error::platform_digests $PLATFORM_DIGESTS differs from the registry $registry"; exit 1; }
+      - name: Check immutable_tags against the registry
+        env:
+          IMAGE: ${{ needs.names.outputs.image }}
+          FIRST: ${{ needs.build.outputs.digest }}
+          OTHER: ${{ needs.build-other.outputs.digest }}
+        run: |
+          set -euo pipefail
+          promote() { EXPECTED_DIGEST="$1" IMAGE_TAGS="$IMAGE:v1" IMMUTABLE_TAGS=true \
+            bash .github/scripts/promote-attested-image.sh; }
+          # The same digest again passes, as a re-run would.
+          promote "$FIRST"
+          # Another digest is refused before any write.
+          if out="$(promote "$OTHER" 2>&1)"; then
+            echo "::error::$IMAGE:v1 moved to another digest"; exit 1
+          fi
+          grep -q 'already exists at another digest' <<< "$out" || { echo "$out"; exit 1; }
+          [[ "$(docker buildx imagetools inspect "$IMAGE:v1" --format '{{json .Manifest}}' | jq -er .digest)" == "$FIRST" ]]
