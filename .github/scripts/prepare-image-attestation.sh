@@ -58,3 +58,5 @@ matrix="$(jq -c '
   )} | if (.include | length) <= 256 then . else error("Too many attestation subjects") end
 ' "$REPORTS/image.json")"
 printf 'matrix=%s\n' "$matrix" >> "$GITHUB_OUTPUT"
+# Verified against the registry above, for callers that address each platform.
+printf 'platform_digests=%s\n' "$(jq -c '[.platforms[] | {(.platform): .digest}] | add' "$REPORTS/image.json")" >> "$GITHUB_OUTPUT"

@@ -51,6 +51,11 @@ on:
         required: false
         default: ""
         type: string
+      immutable_tags:
+        description: "Refuse a tag that already points at another digest, checked before any tag is written; one already at this digest passes"
+        required: false
+        default: false
+        type: boolean
       environment:
         description: "GitHub environment every job runs in"
         required: false
@@ -71,6 +76,10 @@ on:
         required: false
       PROMOTE_REGISTRY_PASSWORD:
         required: false
+    outputs:
+      platform_digests:
+        description: "JSON object mapping each platform, such as linux/amd64, to its verified manifest digest"
+        value: ${{ jobs.prepare.outputs.platform_digests }}
 
 jobs:
   prepare:
@@ -82,6 +91,7 @@ jobs:
       packages: read
     outputs:
       matrix: ${{ steps.subjects.outputs.matrix }}
+      platform_digests: ${{ steps.subjects.outputs.platform_digests }}
     steps:
       - name: Validate workflow identity and inputs
         env:
@@ -266,4 +276,5 @@ jobs:
           PROMOTE_IMAGE: ${{ inputs.promote_image }}
           EXPECTED_DIGEST: ${{ inputs.digest }}
           IMAGE_TAGS: ${{ inputs.tags }}
+          IMMUTABLE_TAGS: ${{ inputs.immutable_tags }}
         run: bash dsx-github-actions/.github/scripts/promote-attested-image.sh

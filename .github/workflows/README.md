@@ -258,6 +258,12 @@ jobs:
 - `digest`: Image digest
 - `tags`: Normalized fully qualified tags used for build/push
 
+### Registry credentials
+
+- `registry_username`: A username that is not a secret, such as NGC's `$oauthtoken`. It takes precedence over `REGISTRY_USERNAME`.
+- `environment`: GitHub environment the build job runs in. A secret mapped explicitly, such as `REGISTRY_PASSWORD: ${{ secrets.NGC_TOKEN }}`, resolves in that environment, so the environment can hold the credentials. A caller job that uses a reusable workflow cannot select an environment itself.
+- `buildkit_config`: BuildKit configuration path on the runner. The default, `/etc/buildkit/buildkitd.toml`, exists only on runners that provide a registry mirror; pass `""` on GitHub-hosted runners.
+
 ### Security scan options
 
 - `security_scan_enabled`: If true, builds one local OCI artifact for all requested Linux platforms, scans each platform with Syft/Grype, and publishes that same artifact only when the scan policy passes and `push` is true.

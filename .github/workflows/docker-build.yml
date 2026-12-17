@@ -56,6 +56,21 @@ on:
         required: false
         default: ""
         type: string
+      registry_username:
+        description: "Registry username when it is not a secret, such as NGC's $oauthtoken"
+        required: false
+        default: ""
+        type: string
+      environment:
+        description: "GitHub environment the build job runs in; an explicitly mapped secret resolves there"
+        required: false
+        default: ""
+        type: string
+      buildkit_config:
+        description: "BuildKit configuration path on the runner, or empty for Docker defaults, as on GitHub-hosted runners"
+        required: false
+        default: "/etc/buildkit/buildkitd.toml"
+        type: string
       cache:
         description: "Enable GitHub Actions cache (type=gha)"
         required: false
@@ -135,6 +150,7 @@ on:
 jobs:
   build:
     runs-on: ${{ inputs.runner }}
+    environment: ${{ inputs.environment }}
     permissions:
       contents: read
       packages: write
@@ -175,7 +191,7 @@ jobs:
           platforms: ${{ inputs.platforms }}
           push: ${{ inputs.push && 'true' || 'false' }}
           registry: ${{ inputs.registry }}
-          username: ${{ secrets.REGISTRY_USERNAME }}
+          username: ${{ inputs.registry_username || secrets.REGISTRY_USERNAME }}
           password: ${{ secrets.REGISTRY_PASSWORD }}
           cache: ${{ inputs.cache && 'true' || 'false' }}
           cache-scope: ${{ inputs.cache_scope }}
@@ -188,3 +204,4 @@ jobs:
           security-scan-fail-on-critical: ${{ inputs.security_scan_fail_on_critical && 'true' || 'false' }}
           security-scan-config: ${{ inputs.security_scan_config }}
           prepare-attestation: ${{ inputs.prepare_attestation && 'true' || 'false' }}
+          buildkit-config: ${{ inputs.buildkit_config }}
