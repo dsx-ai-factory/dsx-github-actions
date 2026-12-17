@@ -40,7 +40,7 @@ jobs:
       pull-requests: write
     timeout-minutes: 10
     steps:
-      - uses: dsx-ai-factory/dsx-github-actions/.github/actions/stale-check@main
+      - uses: dsx-ai-factory/dsx-github-actions/.github/actions/stale-check@<commit-sha> # vX.Y.Z
 ```
 
 All inputs have sensible defaults, so zero configuration is needed to get started.
@@ -50,7 +50,7 @@ All inputs have sensible defaults, so zero configuration is needed to get starte
 ### Custom Timelines
 
 ```yaml
-- uses: dsx-ai-factory/dsx-github-actions/.github/actions/stale-check@main
+- uses: dsx-ai-factory/dsx-github-actions/.github/actions/stale-check@<commit-sha> # vX.Y.Z
   with:
     days-before-issue-stale: '90'
     days-before-pr-stale: '45'
@@ -60,7 +60,7 @@ All inputs have sensible defaults, so zero configuration is needed to get starte
 ### Custom Exempt Labels
 
 ```yaml
-- uses: dsx-ai-factory/dsx-github-actions/.github/actions/stale-check@main
+- uses: dsx-ai-factory/dsx-github-actions/.github/actions/stale-check@<commit-sha> # vX.Y.Z
   with:
     exempt-issue-labels: 'lifecycle/frozen,priority/critical,epic'
     exempt-pr-labels: 'lifecycle/frozen,do-not-merge,wip'
@@ -69,7 +69,7 @@ All inputs have sensible defaults, so zero configuration is needed to get starte
 ### Custom Messages
 
 ```yaml
-- uses: dsx-ai-factory/dsx-github-actions/.github/actions/stale-check@main
+- uses: dsx-ai-factory/dsx-github-actions/.github/actions/stale-check@<commit-sha> # vX.Y.Z
   with:
     stale-issue-message: |
       This issue has been inactive for 60 days and will be closed soon.
@@ -163,17 +163,7 @@ Create these labels in your repository for full functionality:
 
 ## Version Pinning
 
-### Use Specific Version (Recommended for Production)
-
-```yaml
-uses: dsx-ai-factory/dsx-github-actions/.github/actions/stale-check@v1.0.0
-```
-
-### Use Latest (Development/Testing)
-
-```yaml
-uses: dsx-ai-factory/dsx-github-actions/.github/actions/stale-check@main
-```
+Pin to a full commit SHA with a version comment. See [Version Pinning](../../../README.md#-version-pinning).
 
 ## License
 

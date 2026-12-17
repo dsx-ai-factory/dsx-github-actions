@@ -21,7 +21,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: dsx-ai-factory/dsx-github-actions/.github/actions/helm-unittest@main
+      - uses: dsx-ai-factory/dsx-github-actions/.github/actions/helm-unittest@<commit-sha> # vX.Y.Z
         with:
           plugin-oci-ref: "oci://nvcr.io/ORG/TEAM/unittest:1.1.2"
           registry-password: ${{ secrets.NGC_CLI_API_KEY }}
@@ -31,7 +31,7 @@ jobs:
 ### Test Multiple Charts
 
 ```yaml
-- uses: dsx-ai-factory/dsx-github-actions/.github/actions/helm-unittest@main
+- uses: dsx-ai-factory/dsx-github-actions/.github/actions/helm-unittest@<commit-sha> # vX.Y.Z
   with:
     plugin-oci-ref: "oci://nvcr.io/ORG/TEAM/unittest:1.1.2"
     registry-password: ${{ secrets.NGC_CLI_API_KEY }}
@@ -43,7 +43,7 @@ jobs:
 ### Custom Flags
 
 ```yaml
-- uses: dsx-ai-factory/dsx-github-actions/.github/actions/helm-unittest@main
+- uses: dsx-ai-factory/dsx-github-actions/.github/actions/helm-unittest@<commit-sha> # vX.Y.Z
   with:
     plugin-oci-ref: "oci://nvcr.io/ORG/TEAM/unittest:1.1.2"
     registry-password: ${{ secrets.NGC_CLI_API_KEY }}
@@ -60,7 +60,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: dsx-ai-factory/dsx-github-actions/.github/actions/helm-unittest@main
+      - uses: dsx-ai-factory/dsx-github-actions/.github/actions/helm-unittest@<commit-sha> # vX.Y.Z
         with:
           plugin-oci-ref: "oci://nvcr.io/ORG/TEAM/unittest:1.1.2"
           registry-password: ${{ secrets.NGC_CLI_API_KEY }}
