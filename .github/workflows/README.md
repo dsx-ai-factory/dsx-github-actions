@@ -70,14 +70,14 @@ The workflow declares these optional secrets.
 | Secret | Purpose |
 | --- | --- |
 | `release-deploy-key` | Forwarded only to the source publisher for Git operations. GitHub Release API calls still use `GITHUB_TOKEN`. |
-| `NGC_DSX_COMPONENTS_PUSH_KEY` | NGC credential resolved in each artifact job's selected environment. The caller must forward it with `secrets: inherit` or an explicit mapping. A repository or organization secret with the same name also works when environment-scoped storage is not used. |
+| `NGC_DSX_COMPONENTS_PUSH_KEY` | NGC credential resolved in each artifact job's selected environment. The caller must map it explicitly. A repository or organization secret with the same name also works when environment-scoped storage is not used. |
 
 Configure `NGC_DSX_COMPONENTS_PUSH_KEY` in the selected GitHub environment for
 the recommended setup and forward it from the caller job. GitHub forwards
-environment secrets to a called workflow only through `secrets: inherit` or an
-explicit mapping. `inherit` forwards every secret the caller can access, so map
-`NGC_DSX_COMPONENTS_PUSH_KEY` explicitly when the caller holds unrelated
-secrets. Restrict the environment to approved protected release branches. The NGC secret is optional in `workflow_call`, but artifact publishing
+environment secrets to a called workflow only when the caller passes them.
+Map `NGC_DSX_COMPONENTS_PUSH_KEY: ${{ secrets.NGC_DSX_COMPONENTS_PUSH_KEY }}`
+explicitly rather than using `secrets: inherit`, which forwards every secret the
+caller can access. Restrict the environment to approved protected release branches. The NGC secret is optional in `workflow_call`, but artifact publishing
 requires an available credential. Validation does not use publishing
 credentials or the publishing environment.
 
@@ -215,7 +215,7 @@ A reusable workflow that copies OCI images between registries (e.g., from NGC to
 ```yaml
 jobs:
   promote:
-    uses: dsx-ai-factory/dsx-github-actions/.github/workflows/promote-image.yml@d15d46d22d09f7111177a6f5e9f7ae9933e067b2 # v1.20.0
+    uses: dsx-ai-factory/dsx-github-actions/.github/workflows/promote-image.yml@<commit-sha> # vX.Y.Z
     with:
       source: nvcr.io/myorg/source-image
       source_tag: v1.0.0
@@ -237,7 +237,7 @@ A reusable workflow wrapper for building (and optionally pushing) OCI images via
 ```yaml
 jobs:
   build:
-    uses: dsx-ai-factory/dsx-github-actions/.github/workflows/docker-build.yml@d15d46d22d09f7111177a6f5e9f7ae9933e067b2 # v1.20.0
+    uses: dsx-ai-factory/dsx-github-actions/.github/workflows/docker-build.yml@<commit-sha> # vX.Y.Z
     with:
       runner: ubuntu-latest
       image: nvcr.io/myorg/myapp
@@ -328,23 +328,8 @@ The workflow creates two types of tags:
 
 ### Usage Examples
 
-**Pin to a full commit SHA** (supported for production):
-
-```yaml
-uses: dsx-ai-factory/dsx-github-actions/.github/actions/codeql-scan@d15d46d22d09f7111177a6f5e9f7ae9933e067b2 # v1.20.0
-```
-
-**Pin to major version** (development and evaluation only):
-
-```yaml
-uses: dsx-ai-factory/dsx-github-actions/.github/actions/codeql-scan@v1
-```
-
-**Use latest** (for development/testing):
-
-```yaml
-uses: dsx-ai-factory/dsx-github-actions/.github/actions/codeql-scan@main
-```
+Pin to a full commit SHA with a version comment, and let Dependabot keep it
+current. See [Version Pinning](../../README.md#-version-pinning).
 
 ### Manual Release
 

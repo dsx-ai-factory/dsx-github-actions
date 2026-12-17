@@ -8,7 +8,7 @@ A GitHub Composite Action that checks (and optionally adds) SPDX license headers
 steps:
   - uses: actions/checkout@v4
   - name: Check License Headers
-    uses: dsx-ai-factory/dsx-github-actions/.github/actions/license-headers@main
+    uses: dsx-ai-factory/dsx-github-actions/.github/actions/license-headers@<commit-sha> # vX.Y.Z
 ```
 
 ### Auto-add missing headers
@@ -17,7 +17,7 @@ steps:
 steps:
   - uses: actions/checkout@v4
   - name: Add License Headers
-    uses: dsx-ai-factory/dsx-github-actions/.github/actions/license-headers@main
+    uses: dsx-ai-factory/dsx-github-actions/.github/actions/license-headers@<commit-sha> # vX.Y.Z
     with:
       check-only: 'false'
       paths: 'src/ pkg/ cmd/'

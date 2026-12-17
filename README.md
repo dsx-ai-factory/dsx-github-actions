@@ -70,7 +70,7 @@ Preflight checks these prerequisites before creating an RC tag.
 Replace `REPLACE_WITH_REVIEWED_COMMIT_SHA` in the example with a reviewed
 commit containing the wrapper and shared helpers before use. Configure
 `NGC_DSX_COMPONENTS_PUSH_KEY` in the selected publishing environment and forward
-it from the caller job with `secrets: inherit` or an explicit mapping. Validation
+it from the caller job with an explicit mapping. Validation
 on copy-pr-bot pushes or `pull_request` events does not publish artifacts or
 use the publishing environment.
 
@@ -111,7 +111,7 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: CodeQL Analysis
-        uses: dsx-ai-factory/dsx-github-actions/.github/actions/codeql-scan@d15d46d22d09f7111177a6f5e9f7ae9933e067b2 # v1.20.0
+        uses: dsx-ai-factory/dsx-github-actions/.github/actions/codeql-scan@<commit-sha> # vX.Y.Z
         with:
           languages: "rust"
           build-command: "cargo build --workspace"
@@ -121,7 +121,7 @@ jobs:
 
 ```yaml
 - name: CodeQL Analysis
-  uses: dsx-ai-factory/dsx-github-actions/.github/actions/codeql-scan@d15d46d22d09f7111177a6f5e9f7ae9933e067b2 # v1.20.0
+  uses: dsx-ai-factory/dsx-github-actions/.github/actions/codeql-scan@<commit-sha> # vX.Y.Z
   with:
     languages: "go"
     build-command: "go build ./..."
@@ -140,7 +140,7 @@ on:
 
 jobs:
   promote:
-    uses: dsx-ai-factory/dsx-github-actions/.github/workflows/promote-image.yml@d15d46d22d09f7111177a6f5e9f7ae9933e067b2 # v1.20.0
+    uses: dsx-ai-factory/dsx-github-actions/.github/workflows/promote-image.yml@<commit-sha> # vX.Y.Z
     with:
       source: nvcr.io/acme/dev/service
       source_tag: faf3d1
@@ -194,52 +194,47 @@ This reusable workflow wraps `skopeo copy`, so it copies the entire manifest lis
 
 This repository uses **automatic semantic versioning**. Pushes to `main` are evaluated using [Conventional Commits](https://www.conventionalcommits.org/); a tag is created only when the changes warrant a release.
 
-### Recommended Approaches
+### Pin to a Full Commit SHA
 
-#### 1. Pin to Specific Commit SHA (Supported for Production)
-
-Maximum stability and security - the target action never changes:
-
-```yaml
-uses: dsx-ai-factory/dsx-github-actions/.github/actions/codeql-scan@d15d46d22d09f7111177a6f5e9f7ae9933e067b2 # v1.20.0
-```
-
-✅ **Use for**: Production and CI/CD pipelines
-⚠️ **Note**: Won't receive bug fixes or new features automatically
-
-#### 2. Pin to Specific Version
-
-Readable release reference:
+Pin every reference to this repository, action or reusable workflow, to a full
+commit SHA, with the release it corresponds to as a comment:
 
 ```yaml
-uses: dsx-ai-factory/dsx-github-actions/.github/actions/codeql-scan@v1.2.3
+uses: dsx-ai-factory/dsx-github-actions/.github/actions/codeql-scan@<commit-sha> # vX.Y.Z
 ```
 
-⚠️ **Use for**: Development and evaluation
-⚠️ **Note**: Won't receive bug fixes or new features automatically
+Use the commit a release tag points to: `git rev-parse vX.Y.Z^{commit}`. A SHA
+cannot move, so the code you reviewed is the code that runs. Tags are not a
+substitute: `v1` is force-moved after every release, and repository-assessment
+tools count only a 40-character SHA as pinned. `@main` and
+tags are for trying a change, never for a workflow other repositories or
+releases depend on.
 
-#### 3. Pin to Major Version
+### Keep Pins Current
 
-Get patches and features, avoid breaking changes:
+Let Dependabot raise pins in your repository. It updates a SHA pin and its
+version comment together when a new release is tagged:
 
 ```yaml
-uses: dsx-ai-factory/dsx-github-actions/.github/actions/codeql-scan@v1
+# .github/dependabot.yml
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directories:
+      - /
+      - /.github/actions/*
+    schedule:
+      interval: weekly
+    groups:
+      github-actions:
+        patterns:
+          - "*"
 ```
 
-⚠️ **Use for**: Development and evaluation
-📦 **Updates**: Automatically gets `v1.x.x` updates
-⚠️ **Risk**: The tag is force-updated after every release in the major version
-
-#### 4. Use Latest Main
-
-Always use latest code:
-
-```yaml
-uses: dsx-ai-factory/dsx-github-actions/.github/actions/codeql-scan@main
-```
-
-⚠️ **Best for**: Development and testing only
-⚠️ **Risk**: May include breaking changes
+List `/.github/actions/*` only if your repository has its own composite actions;
+`/` covers `.github/workflows`. Keep every reference to this repository on the
+same commit, because a reusable workflow and the actions it uses are tested
+together.
 
 ### Semantic Versioning
 
@@ -315,7 +310,7 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v4
-      - uses: dsx-ai-factory/dsx-github-actions/.github/actions/codeql-scan@d15d46d22d09f7111177a6f5e9f7ae9933e067b2 # v1.20.0
+      - uses: dsx-ai-factory/dsx-github-actions/.github/actions/codeql-scan@<commit-sha> # vX.Y.Z
         with:
           languages: "rust"
           build-command: "cargo build --workspace"
@@ -338,7 +333,7 @@ jobs:
 
       # Scan for secrets in source code
       - name: Secret Scan
-        uses: dsx-ai-factory/dsx-github-actions/.github/actions/trufflehog-scan@d15d46d22d09f7111177a6f5e9f7ae9933e067b2 # v1.20.0
+        uses: dsx-ai-factory/dsx-github-actions/.github/actions/trufflehog-scan@<commit-sha> # vX.Y.Z
         with:
           post-pr-comment: "true"
 

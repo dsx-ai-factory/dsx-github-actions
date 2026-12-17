@@ -60,13 +60,14 @@ jobs:
          {"name":"nats-event-bus","path":"deploy/nats-event-bus",
           "localDependencies":[{"name":"auth-callout","path":"auth-callout/deploy"}]},
          {"name":"dsx-agent-gateway","path":"deploy/dsx-agent-gateway"}]
-    secrets: inherit
+    secrets:
+      NGC_DSX_COMPONENTS_PUSH_KEY: ${{ secrets.NGC_DSX_COMPONENTS_PUSH_KEY }}
 ```
 
 Replace `REPLACE_WITH_REVIEWED_COMMIT_SHA` with the full reviewed commit SHA containing the wrapper and its helpers before use.
 The placeholder is not a usable ref.
 Replace the repository guard, runner, environment, NGC path, and manifests for another product.
-`secrets: inherit` forwards every secret the caller can access. Map `NGC_DSX_COMPONENTS_PUSH_KEY` explicitly instead when that scope is too broad, as described in [NGC Credentials](#ngc-credentials).
+The example maps `NGC_DSX_COMPONENTS_PUSH_KEY` explicitly. `secrets: inherit` would forward every secret the caller can access; see [NGC Credentials](#ngc-credentials).
 Do not restrict the caller job to release pushes only, because that would skip manifest validation on copy-pr-bot pushes.
 
 The wrapper also supports validation on `pull_request` events when the caller enables that trigger.
@@ -104,7 +105,7 @@ verification, polling, and manifest upload are skipped even if enabled.
 
 For an external publisher such as GitLab, set `artifact-publisher: external` and
 `promotion-manifest: false`. Omit image/chart declarations, `ngc-path`, `submodules`,
-`environment`, and `secrets: inherit`. Only map `release-deploy-key` if tag rules
+`environment`, and the NGC secret. Only map `release-deploy-key` if tag rules
 require it. Run product CI/E2E before this caller job. The external
 pipeline owns artifact publishing, verification, digest records, and stable
 artifact promotion. For GitHub-owned stable tags, use the

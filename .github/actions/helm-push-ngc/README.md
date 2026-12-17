@@ -9,7 +9,7 @@ steps:
   - uses: actions/checkout@v4
 
   - name: Push Chart
-    uses: dsx-ai-factory/dsx-github-actions/.github/actions/helm-push-ngc@main
+    uses: dsx-ai-factory/dsx-github-actions/.github/actions/helm-push-ngc@<commit-sha> # vX.Y.Z
     with:
       package-dir: package
       ngc-key: ${{ secrets.NGC_API_KEY }}
